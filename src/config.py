@@ -1,0 +1,59 @@
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel
+
+
+class PlatformConfig(BaseModel):
+    """平台配置"""
+
+    type: str
+    app_id: str
+    app_secret: str
+    encrypt_key: str = ""
+
+
+class SecurityConfig(BaseModel):
+    """安全配置"""
+
+    whitelist: list[str]
+    workspace: str
+
+
+class LLMConfig(BaseModel):
+    """LLM 配置"""
+
+    provider: str
+    model: str
+    api_key: str
+    base_url: str = ""
+
+
+class ToolConfig(BaseModel):
+    """工具配置"""
+
+    command: str
+    default_timeout: int = 600
+
+
+class BehaviorConfig(BaseModel):
+    """行为配置"""
+
+    auto_push: bool = False
+    max_output_length: int = 3000
+
+
+class Settings(BaseModel):
+    """全局配置模型"""
+
+    platform: PlatformConfig
+    security: SecurityConfig
+    llm: LLMConfig
+    tools: dict[str, ToolConfig]
+    behavior: BehaviorConfig = BehaviorConfig()
+
+
+def load_config(path: Path) -> Settings:
+    """从 YAML 文件加载配置"""
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return Settings(**data)

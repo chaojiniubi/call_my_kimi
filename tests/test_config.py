@@ -1,0 +1,40 @@
+from src.config import load_config
+
+
+def test_load_config(tmp_path):
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("""
+platform:
+  type: feishu
+  app_id: cli_test
+  app_secret: secret
+security:
+  whitelist: [ou_test]
+  workspace: /tmp/workspace
+llm:
+  provider: openai
+  model: gpt-4o-mini
+  api_key: key
+tools:
+  shell:
+    command: bash
+    default_timeout: 600
+behavior:
+  auto_push: false
+  max_output_length: 3000
+""")
+    s = load_config(cfg)
+    assert s.platform.app_id == "cli_test"
+    assert s.security.workspace == "/tmp/workspace"
+    assert s.platform.type == "feishu"
+    assert s.platform.app_secret == "secret"
+    assert s.platform.encrypt_key == ""
+    assert s.security.whitelist == ["ou_test"]
+    assert s.llm.provider == "openai"
+    assert s.llm.model == "gpt-4o-mini"
+    assert s.llm.api_key == "key"
+    assert s.llm.base_url == ""
+    assert s.tools["shell"].command == "bash"
+    assert s.tools["shell"].default_timeout == 600
+    assert s.behavior.auto_push is False
+    assert s.behavior.max_output_length == 3000
