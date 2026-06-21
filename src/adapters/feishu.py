@@ -7,6 +7,7 @@
 依赖：lark-oapi SDK
 """
 
+import asyncio
 import json
 
 from lark_oapi import Client
@@ -75,7 +76,7 @@ class FeishuAdapter(PlatformAdapter):
             message_id=msg.message_id,
         )
         if self.handler:
-            self.handler(incoming)
+            asyncio.create_task(self.handler(incoming))
 
     async def send(self, msg: OutgoingMessage) -> None:
         """通过飞书 API 发送文本消息

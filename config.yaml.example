@@ -3,6 +3,7 @@ platform:
   type: "feishu"
   app_id: "cli_xxxxxxxxxxxxxxxx"
   app_secret: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  encrypt_key: ""
 
 # 安全配置
 security:

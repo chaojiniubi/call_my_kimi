@@ -23,15 +23,16 @@ class Executor:
     - 返回 OutgoingMessage
     """
 
-    def __init__(self, cfg: Settings, ai: CodeAssistantAdapter):
+    def __init__(self, cfg: Settings, ai: CodeAssistantAdapter, git: GitOperator | None = None):
         """
         Args:
             cfg: 全局配置，包含工作目录、行为参数等。
             ai: 代码助手适配器，负责实际执行代码任务。
+            git: 可选的外部 GitOperator 实例；未提供时内部创建新实例。
         """
         self.cfg = cfg
         self.ai = ai
-        self.git = GitOperator()
+        self.git = git if git is not None else GitOperator()
         self.formatter = MessageFormatter(cfg.behavior.max_output_length)
 
     async def run(self, cmd: Command) -> OutgoingMessage:
@@ -47,6 +48,9 @@ class Executor:
         result = await self.ai.execute(
             str(path), cmd.task, self.cfg.tools["kimi_code"].default_timeout
         )
-        diff = await self.git.diff(path)
+        try:
+            diff = await self.git.diff(path)
+        except Exception as e:
+            diff = f"[git diff 失败: {e}]"
         text = self.formatter.format(result, diff)
         return OutgoingMessage(user_id=cmd.user_id, text=text)

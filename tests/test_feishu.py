@@ -8,8 +8,9 @@
 - send 方法正确构造飞书 API 请求
 """
 
+import asyncio
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -65,12 +66,15 @@ def test_on_event_ignores_non_whitelist_user(adapter):
     handler_mock.assert_not_called()
 
 
-def test_on_event_parses_p2p_message(adapter):
+@pytest.mark.asyncio
+async def test_on_event_parses_p2p_message(adapter):
     """白名单用户的私聊消息应正确解析并调用 handler"""
-    handler_mock = MagicMock()
+    handler_mock = AsyncMock()
     adapter.handler = handler_mock
     event = _make_event(sender_id="user_1", content_text="run tests", message_id="msg_456")
     adapter._on_event(event)
+    # 给事件循环一个机会执行 create_task 创建的任务
+    await asyncio.sleep(0)
     handler_mock.assert_called_once()
     incoming = handler_mock.call_args[0][0]
     assert isinstance(incoming, IncomingMessage)
@@ -79,13 +83,16 @@ def test_on_event_parses_p2p_message(adapter):
     assert incoming.message_id == "msg_456"
 
 
-def test_on_event_empty_text(adapter):
+@pytest.mark.asyncio
+async def test_on_event_empty_text(adapter):
     """消息内容中无 text 字段时，text 默认为空字符串"""
-    handler_mock = MagicMock()
+    handler_mock = AsyncMock()
     adapter.handler = handler_mock
     event = _make_event(sender_id="user_2")
     event.event.message.content = json.dumps({})
     adapter._on_event(event)
+    # 给事件循环一个机会执行 create_task 创建的任务
+    await asyncio.sleep(0)
     incoming = handler_mock.call_args[0][0]
     assert incoming.text == ""
 
