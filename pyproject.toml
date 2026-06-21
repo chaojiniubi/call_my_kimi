@@ -1,0 +1,8 @@
+[project]
+name = "call-my-kimi"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["lark-oapi", "litellm", "pydantic", "pydantic-settings", "loguru", "pyyaml"]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-asyncio", "respx", "pytest-mock"]
