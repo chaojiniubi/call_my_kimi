@@ -1,0 +1,26 @@
+# Lark 机器人配置
+lark:
+  app_id: "cli_xxxxxxxxxxxxxxxx"
+  app_secret: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  encrypt_key: ""           # 可选：事件订阅加密密钥
+  verification_token: ""    # 可选：验证令牌
+
+# LLM 配置
+llm:
+  model: "gpt-4o"
+  api_key: "sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  base_url: ""              # 可选：自定义 API 基地址
+  temperature: 0.7
+  max_tokens: 4096
+
+# 服务配置
+server:
+  host: "0.0.0.0"
+  port: 8000
+  log_level: "INFO"
+
+# 日志配置
+logging:
+  sink: "logs/app.log"
+  rotation: "1 day"
+  retention: "7 days"
