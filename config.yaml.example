@@ -1,17 +1,32 @@
-# Lark 机器人配置
-lark:
+# 平台配置
+platform:
+  type: "feishu"
   app_id: "cli_xxxxxxxxxxxxxxxx"
   app_secret: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-  encrypt_key: ""           # 可选：事件订阅加密密钥
-  verification_token: ""    # 可选：验证令牌
+
+# 安全配置
+security:
+  whitelist:
+    - "ou_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  workspace: "/path/to/workspace"
 
 # LLM 配置
 llm:
+  provider: "openai"
   model: "gpt-4o"
   api_key: "sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-  base_url: ""              # 可选：自定义 API 基地址
-  temperature: 0.7
-  max_tokens: 4096
+  base_url: ""
+
+# 工具配置
+tools:
+  kimi_code:
+    command: "kimi"
+    default_timeout: 600
+
+# 行为配置
+behavior:
+  auto_push: false
+  max_output_length: 3000
 
 # 服务配置
 server:
