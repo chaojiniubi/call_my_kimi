@@ -4,7 +4,6 @@
 """
 
 import asyncio
-from pathlib import Path
 
 from src.adapters.base import CodeAssistantAdapter
 from src.models.message import ExecutionResult
@@ -36,7 +35,12 @@ class KimiCodeAdapter(CodeAssistantAdapter):
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout)
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            raise
         return ExecutionResult(
             stdout=stdout.decode(),
             stderr=stderr.decode(),
