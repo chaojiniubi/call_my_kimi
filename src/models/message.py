@@ -24,12 +24,14 @@ class Command(BaseModel):
     user_id: str
 
     @classmethod
-    def from_message(cls, msg: IncomingMessage) -> "Command":
+    def from_message(cls, msg: IncomingMessage) -> "Command | None":
         """从IncomingMessage解析Command
 
-        当前为占位实现，后续集成真实解析器。
+        使用 CommandParser 进行真实解析，解析失败返回 None。
+        采用局部导入避免循环依赖。
         """
-        return cls(project="call_my_kimi", task=msg.text, user_id=msg.user_id)
+        from src.core.parser import CommandParser
+        return CommandParser().parse(msg.text, msg.user_id)
 
 
 class ExecutionResult(BaseModel):
