@@ -23,6 +23,9 @@ class CommandParser:
         re.compile(r"(\S+)\s*[：:]\s*(.+)", re.S),
     ]
 
+    # 非法字符：路径分隔符和父目录引用
+    _INVALID_PROJECT_PATTERN = re.compile(r"[\./\\]|\.\.")
+
     def parse(self, text: str, user_id: str) -> Command | None:
         """解析文本为 Command
 
@@ -36,8 +39,11 @@ class CommandParser:
         for pat in self.PATTERNS:
             m = pat.search(text)
             if m:
+                project = m.group(1).strip()
+                if self._INVALID_PROJECT_PATTERN.search(project):
+                    return None
                 return Command(
-                    project=m.group(1).strip(),
+                    project=project,
                     task=m.group(2).strip(),
                     user_id=user_id,
                 )

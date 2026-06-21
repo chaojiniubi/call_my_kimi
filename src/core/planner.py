@@ -44,5 +44,8 @@ class TaskPlanner:
         if cleaned.endswith("```"):
             cleaned = cleaned[:-3]
         cleaned = cleaned.strip().strip("`")
-        data = json.loads(cleaned)
+        try:
+            data = json.loads(cleaned)
+        except json.JSONDecodeError:
+            return PlanDecision(complexity="simple", reason="LLM 返回格式异常，按简单任务处理")
         return PlanDecision(**data)

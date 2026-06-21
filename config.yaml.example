@@ -28,15 +28,3 @@ tools:
 behavior:
   auto_push: false
   max_output_length: 3000
-
-# 服务配置
-server:
-  host: "0.0.0.0"
-  port: 8000
-  log_level: "INFO"
-
-# 日志配置
-logging:
-  sink: "logs/app.log"
-  rotation: "1 day"
-  retention: "7 days"

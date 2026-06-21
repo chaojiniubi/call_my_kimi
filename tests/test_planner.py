@@ -47,3 +47,16 @@ def test_decide_strips_backticks(mocker):
     d = planner.decide(Command(project="p", task="t", user_id="u"))
     assert d.complexity == "simple"
     assert d.reason == "test"
+
+
+def test_decide_invalid_json_fallback(mocker):
+    """测试 LLM 返回非 JSON 时按简单任务处理"""
+    planner = TaskPlanner(None)
+    mocker.patch.object(
+        planner,
+        "_ask_llm",
+        return_value="这不是 JSON",
+    )
+    d = planner.decide(Command(project="p", task="t", user_id="u"))
+    assert d.complexity == "simple"
+    assert "LLM 返回格式异常" in d.reason

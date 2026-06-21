@@ -9,6 +9,7 @@
 
 import asyncio
 import json
+import time
 
 from lark_oapi import Client
 from lark_oapi.api.im.v1 import (
@@ -17,6 +18,7 @@ from lark_oapi.api.im.v1 import (
     P2ImMessageReceiveV1,
 )
 from lark_oapi.ws.client import Client as WebsocketClient
+from loguru import logger
 
 from src.adapters.base import PlatformAdapter
 from src.models.message import IncomingMessage, OutgoingMessage
@@ -31,6 +33,9 @@ class FeishuAdapter(PlatformAdapter):
     - 通过飞书 API 发送文本回复
     """
 
+    MAX_RETRIES = 3
+    RETRY_DELAY = 1.0
+
     def __init__(self, app_id: str, app_secret: str, whitelist: list[str]):
         """初始化飞书适配器
 
@@ -43,6 +48,7 @@ class FeishuAdapter(PlatformAdapter):
         self.app_secret = app_secret
         self.whitelist = set(whitelist)
         self.handler = None
+        self._client = Client.builder().app_id(self.app_id).app_secret(self.app_secret).build()
 
     async def start(self, handler: callable) -> None:
         """启动 WebSocket 客户端并监听消息
@@ -78,13 +84,15 @@ class FeishuAdapter(PlatformAdapter):
         if self.handler:
             asyncio.create_task(self.handler(incoming))
 
-    async def send(self, msg: OutgoingMessage) -> None:
+    async def send(self, msg: OutgoingMessage) -> bool:
         """通过飞书 API 发送文本消息
 
         Args:
             msg: 待发送的回复消息，包含 user_id 和 text。
+
+        Returns:
+            bool: 发送成功返回 True，失败返回 False。
         """
-        client = Client.builder().app_id(self.app_id).app_secret(self.app_secret).build()
         request = (
             CreateMessageRequest.builder()
             .receive_id_type("open_id")
@@ -97,4 +105,12 @@ class FeishuAdapter(PlatformAdapter):
             )
             .build()
         )
-        client.im.v1.message.create(request)
+        for attempt in range(1, self.MAX_RETRIES + 1):
+            try:
+                self._client.im.v1.message.create(request)
+                return True
+            except Exception as e:
+                logger.error(f"飞书消息发送失败 (尝试 {attempt}/{self.MAX_RETRIES}): {e}")
+                if attempt < self.MAX_RETRIES:
+                    time.sleep(self.RETRY_DELAY)
+        return False

@@ -42,3 +42,13 @@ def test_parse_strip_whitespace():
     assert cmd is not None
     assert cmd.project == "project_name"
     assert cmd.task == "做一些事情"
+
+
+def test_parse_rejects_path_traversal():
+    """测试包含 .. 或路径分隔符的项目名被拒绝"""
+    p = CommandParser()
+    assert p.parse("帮我把 ../etc 的 读取文件", "ou_1") is None
+    assert p.parse("帮我把 foo/bar 的 读取文件", "ou_1") is None
+    assert p.parse("帮我把 foo\\bar 的 读取文件", "ou_1") is None
+    assert p.parse("帮我把 .hidden 的 读取文件", "ou_1") is None
+    assert p.parse("处理 正常项目，读取文件", "ou_1") is not None

@@ -45,6 +45,11 @@ class Executor:
             OutgoingMessage: 发送给用户的消息。
         """
         path = Path(self.cfg.security.workspace) / cmd.project
+        if not path.exists() or not path.is_dir():
+            return OutgoingMessage(
+                user_id=cmd.user_id,
+                text=f"项目未找到：{cmd.project}，请检查项目名是否正确。",
+            )
         result = await self.ai.execute(
             str(path), cmd.task, self.cfg.tools["kimi_code"].default_timeout
         )

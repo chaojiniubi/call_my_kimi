@@ -102,22 +102,26 @@ async def test_send_constructs_request(adapter):
     """send 方法应正确构造飞书 API 请求并调用创建消息接口"""
     msg = OutgoingMessage(user_id="user_1", text="reply text")
 
-    with patch("src.adapters.feishu.Client") as MockClient:
-        mock_builder = MagicMock()
-        mock_client = MagicMock()
-        MockClient.builder.return_value = mock_builder
-        mock_builder.app_id.return_value = mock_builder
-        mock_builder.app_secret.return_value = mock_builder
-        mock_builder.build.return_value = mock_client
-
+    with patch.object(adapter, "_client") as mock_client:
         await adapter.send(msg)
 
-        MockClient.builder.assert_called_once()
-        mock_builder.app_id.assert_called_once_with("test_app_id")
-        mock_builder.app_secret.assert_called_once_with("test_app_secret")
         mock_client.im.v1.message.create.assert_called_once()
         call_args = mock_client.im.v1.message.create.call_args[0][0]
         assert call_args.receive_id_type == "open_id"
         assert call_args.request_body.receive_id == "user_1"
         assert call_args.request_body.msg_type == "text"
         assert json.loads(call_args.request_body.content) == {"text": "reply text"}
+
+
+@pytest.mark.asyncio
+async def test_send_retry_and_failure(adapter):
+    """验证发送失败时重试 3 次后返回 False"""
+    msg = OutgoingMessage(user_id="user_1", text="retry test")
+
+    with patch.object(adapter, "_client") as mock_client:
+        mock_client.im.v1.message.create.side_effect = Exception("API error")
+
+        result = await adapter.send(msg)
+
+        assert result is False
+        assert mock_client.im.v1.message.create.call_count == 3
