@@ -6,7 +6,7 @@
 
 from abc import ABC, abstractmethod
 
-from src.models.message import IncomingMessage, OutgoingMessage
+from src.models.message import ExecutionResult, IncomingMessage, OutgoingMessage
 
 
 class PlatformAdapter(ABC):
@@ -37,5 +37,31 @@ class PlatformAdapter(ABC):
 
         Args:
             msg: 待发送的回复消息，包含 user_id 和 text。
+        """
+        ...
+
+
+class CodeAssistantAdapter(ABC):
+    """代码助手适配器抽象基类
+
+    职责：
+    - 提供统一的代码任务执行接口
+    - 屏蔽底层代码助手差异（Kimi、Claude 等）
+
+    子类必须实现：
+    - execute(project_path, task, timeout): 在指定项目路径执行代码任务
+    """
+
+    @abstractmethod
+    async def execute(self, project_path: str, task: str, timeout: int = 600) -> ExecutionResult:
+        """执行代码任务
+
+        Args:
+            project_path: 项目根目录路径
+            task: 任务描述字符串
+            timeout: 超时时间（秒），默认 600
+
+        Returns:
+            ExecutionResult: 包含 stdout、stderr、exit_code 的执行结果
         """
         ...
