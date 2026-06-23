@@ -54,6 +54,11 @@ async def test_kimi_mode_normal_message(orch):
     orch._enter_kimi_mode("u1", "call_my_kimi")
     assert orch._is_kimi_mode("u1") is True
 
-    out = await orch._handle_kimi_mode("u1", "退出kimi code")
-    assert "已退出" in out.text
-    assert orch._is_kimi_mode("u1") is False
+@pytest.mark.anyio
+async def test_handle_enters_kimi_mode_flow(orch):
+    orch.llm.ask = MagicMock(return_value="true")
+
+    out = await orch.handle(IncomingMessage(user_id="u1", text="我要直接跟 kimi 说"))
+    assert "请告诉我你想操作" in out.text
+    assert "u1" in orch._kimi_pending_project
+

@@ -119,15 +119,66 @@ class AgentOrchestrator:
 
     async def handle(self, msg: IncomingMessage) -> OutgoingMessage:
         """处理用户消息"""
-        agent = self._get_or_create_agent(msg.user_id)
+        user_id = msg.user_id
+        text = msg.text.strip()
+
+        # 1. Kimi 直连模式
+        if self._is_kimi_mode(user_id):
+            return await self._handle_kimi_mode(user_id, text)
+
+        # 2. 等待用户回复项目名以进入 Kimi 模式
+        if user_id in self._kimi_pending_project:
+            project = text
+            path = Path(self.cfg.security.workspace) / project
+            if not path.exists() or not path.is_dir():
+                return OutgoingMessage(
+                    user_id=user_id,
+                    text=f"项目未找到：{project}，请检查项目名后重新输入。",
+                )
+            self._kimi_pending_project.discard(user_id)
+            self._enter_kimi_mode(user_id, project)
+            return OutgoingMessage(
+                user_id=user_id,
+                text=f"已进入 Kimi 直连模式，项目：{project}。"
+                     f"后续消息将直接转发给 Kimi Code。"
+                     f"回复「退出kimi code」可立即退出。",
+            )
+
+        # 3. 检测进入 Kimi 模式意图
+        if self._detect_enter_intent(text):
+            return self._ask_kimi_project(user_id)
+
+        # 4. 正常主 Agent 流程
+        agent = self._get_or_create_agent(user_id)
         try:
-            result = await agent.run(msg.text, msg.user_id)
+            result = await agent.run(text, user_id)
         except Exception as exc:
             return OutgoingMessage(
-                user_id=msg.user_id,
+                user_id=user_id,
                 text=f"Agent 处理失败：{exc}",
             )
-        return OutgoingMessage(user_id=msg.user_id, text=result.text)
+        return OutgoingMessage(user_id=user_id, text=result.text)
+
+    def _detect_enter_intent(self, text: str) -> bool:
+        """用 LLM 判断用户是否想进入 Kimi 直连模式"""
+        prompt = (
+            "判断用户是否想要直接进入 Kimi Code 直连模式，"
+            "即绕过主 Agent，把后续消息直接发给 Kimi Code CLI 执行代码修改。\n"
+            "仅回答 true 或 false，不要解释。\n"
+            f"用户消息：{text}"
+        )
+        try:
+            return self.llm.ask(prompt).strip().lower() == "true"
+        except Exception:
+            return False
+
+    def _ask_kimi_project(self, user_id: str) -> OutgoingMessage:
+        """询问用户要操作的项目"""
+        self._kimi_pending_project.add(user_id)
+        return OutgoingMessage(
+            user_id=user_id,
+            text="请告诉我你想操作 workspace 下的哪个项目？",
+        )
 
     def _is_kimi_mode(self, user_id: str) -> bool:
         """用户是否处于 Kimi 直连模式"""
