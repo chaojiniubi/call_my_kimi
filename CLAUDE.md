@@ -44,6 +44,7 @@
 
 - `docs/superpowers/specs/2026-06-21-call-my-kimi-design.md` — 初版设计文档
 - `docs/superpowers/plans/2026-06-21-call-my-kimi.md` — 初版实现计划
+- [Kimi 直连模式设计](docs/superpowers/specs/2026-06-23-kimi-direct-mode-design.md) — Agent 识别意图后进入挂机，消息直接转发 Kimi Code CLI
 
 ### 运行时技能
 
