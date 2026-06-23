@@ -108,3 +108,29 @@ async def test_handle_valid_project(orch, tmp_path):
     assert "已进入 Kimi 直连模式" in out.text
     assert orch._is_kimi_mode("u1") is True
 
+
+@pytest.mark.anyio
+async def test_kimi_mode_message_forwarding(orch):
+    orch._enter_kimi_mode("u1", "call_my_kimi")
+    orch.ai.execute = AsyncMock(return_value=MagicMock(
+        stdout="已修改 README", stderr="", exit_code=0
+    ))
+
+    out = await orch._handle_kimi_mode("u1", "帮我改一下 README")
+    assert "已修改 README" in out.text
+    orch.ai.execute.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_kimi_mode_memory_isolation(orch):
+    orch._enter_kimi_mode("u1", "call_my_kimi")
+    orch.ai.execute = AsyncMock(return_value=MagicMock(
+        stdout="ok", stderr="", exit_code=0
+    ))
+
+    agent = orch._get_or_create_agent("u1")
+    before = len(agent.memory.messages)
+    await orch._handle_kimi_mode("u1", "hello kimi")
+    after = len(agent.memory.messages)
+    assert before == after
+
