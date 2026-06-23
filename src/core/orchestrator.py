@@ -14,6 +14,7 @@ from src.core.git import GitOperator
 from src.core.state import StateManager
 from src.llm.client import LLMClient
 from src.models.message import IncomingMessage, OutgoingMessage
+from src.utils.security import is_safe_path
 from src.tools import (
     DirectoryCreateTool,
     DirectoryDeleteTool,
@@ -129,6 +130,11 @@ class AgentOrchestrator:
         # 2. 等待用户回复项目名以进入 Kimi 模式
         if user_id in self._kimi_pending_project:
             project = text
+            if not is_safe_path(self.cfg.security.workspace, project):
+                return OutgoingMessage(
+                    user_id=user_id,
+                    text=f"项目名不合法：{project}，请提供 workspace 下的相对路径。",
+                )
             path = Path(self.cfg.security.workspace) / project
             if not path.exists() or not path.is_dir():
                 return OutgoingMessage(

@@ -62,3 +62,49 @@ async def test_handle_enters_kimi_mode_flow(orch):
     assert "请告诉我你想操作" in out.text
     assert "u1" in orch._kimi_pending_project
 
+
+@pytest.mark.anyio
+async def test_handle_enters_kimi_mode_false(orch):
+    orch.llm.ask = MagicMock(return_value="false")
+    orch._get_or_create_agent = MagicMock()
+    orch._get_or_create_agent.return_value.run = AsyncMock(
+        return_value=MagicMock(text="正常回复")
+    )
+
+    out = await orch.handle(IncomingMessage(user_id="u1", text="你好"))
+    assert out.text == "正常回复"
+    assert "u1" not in orch._kimi_pending_project
+
+
+@pytest.mark.anyio
+async def test_handle_enters_kimi_mode_exception(orch):
+    orch.llm.ask = MagicMock(side_effect=Exception("LLM error"))
+    orch._get_or_create_agent = MagicMock()
+    orch._get_or_create_agent.return_value.run = AsyncMock(
+        return_value=MagicMock(text="正常回复")
+    )
+
+    out = await orch.handle(IncomingMessage(user_id="u1", text="你好"))
+    assert out.text == "正常回复"
+    assert "u1" not in orch._kimi_pending_project
+
+
+@pytest.mark.anyio
+async def test_handle_invalid_project(orch):
+    orch._kimi_pending_project.add("u1")
+    out = await orch.handle(IncomingMessage(user_id="u1", text="../etc"))
+    assert "不合法" in out.text
+    assert "u1" in orch._kimi_pending_project
+
+
+@pytest.mark.anyio
+async def test_handle_valid_project(orch, tmp_path):
+    cfg = orch.cfg
+    cfg.security.workspace = str(tmp_path)
+    (tmp_path / "call_my_kimi").mkdir()
+
+    orch._kimi_pending_project.add("u1")
+    out = await orch.handle(IncomingMessage(user_id="u1", text="call_my_kimi"))
+    assert "已进入 Kimi 直连模式" in out.text
+    assert orch._is_kimi_mode("u1") is True
+
