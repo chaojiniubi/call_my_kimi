@@ -32,3 +32,10 @@ def test_kimi_session_lifecycle():
 
     state.clear_kimi_session("u1")
     assert state.get_kimi_session("u1") is None
+
+
+def test_last_project():
+    """测试最近项目路径的存储与获取"""
+    s = StateManager()
+    s.set_last_project("u", "/tmp/p")
+    assert s.get_last_project("u") == "/tmp/p"
