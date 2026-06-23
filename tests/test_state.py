@@ -18,8 +18,17 @@ def test_pending_plan_roundtrip():
     assert s.get_pending("u") is None
 
 
-def test_last_project():
-    """测试最近项目路径的存储与获取"""
-    s = StateManager()
-    s.set_last_project("u", "/tmp/p")
-    assert s.get_last_project("u") == "/tmp/p"
+def test_kimi_session_lifecycle():
+    from src.core.state import StateManager, KimiSession
+
+    state = StateManager()
+    assert state.get_kimi_session("u1") is None
+
+    state.set_kimi_session("u1", "call_my_kimi", "/workspace/call_my_kimi")
+    session = state.get_kimi_session("u1")
+    assert isinstance(session, KimiSession)
+    assert session.project == "call_my_kimi"
+    assert session.project_path == "/workspace/call_my_kimi"
+
+    state.clear_kimi_session("u1")
+    assert state.get_kimi_session("u1") is None

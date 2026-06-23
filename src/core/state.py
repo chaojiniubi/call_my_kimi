@@ -22,6 +22,15 @@ class PendingApproval:
     created_at: float = field(default_factory=time)
 
 
+@dataclass
+class KimiSession:
+    """Kimi 直连会话状态"""
+
+    project: str
+    project_path: str
+    started_at: float = field(default_factory=time)
+
+
 class StateManager:
     """状态管理器
 
@@ -35,6 +44,7 @@ class StateManager:
         self._plans = {}
         self._last_projects = {}
         self._pending_approvals = {}
+        self._kimi_sessions = {}
 
     def set_pending(self, user_id: str, cmd: Command) -> None:
         """设置用户待执行的命令"""
@@ -63,3 +73,18 @@ class StateManager:
     def clear_pending_approval(self, user_id: str) -> None:
         """清除用户待确认的操作"""
         self._pending_approvals.pop(user_id, None)
+
+    def set_kimi_session(self, user_id: str, project: str, project_path: str) -> None:
+        """设置用户的 Kimi 直连会话"""
+        self._kimi_sessions[user_id] = KimiSession(
+            project=project,
+            project_path=project_path,
+        )
+
+    def get_kimi_session(self, user_id: str) -> KimiSession | None:
+        """获取用户的 Kimi 直连会话"""
+        return self._kimi_sessions.get(user_id)
+
+    def clear_kimi_session(self, user_id: str) -> None:
+        """清除用户的 Kimi 直连会话"""
+        self._kimi_sessions.pop(user_id, None)
