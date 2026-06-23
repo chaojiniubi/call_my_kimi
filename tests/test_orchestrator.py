@@ -6,6 +6,11 @@ from src.models.message import IncomingMessage
 
 
 @pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture
 def orch():
     cfg = MagicMock()
     cfg.security.workspace = "/workspace"
