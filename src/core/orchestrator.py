@@ -53,6 +53,8 @@ class AgentOrchestrator:
         self.executor = Executor(cfg, self.ai, self.git)
         self.registry = self._build_registry()
         self._agents: dict[str, Agent] = {}
+        self._kimi_pending_project: set[str] = set()
+        self._kimi_pending_exit: set[str] = set()
 
     def _build_registry(self) -> ToolRegistry:
         """构建并注册所有工具"""
@@ -123,3 +125,80 @@ class AgentOrchestrator:
                 text=f"Agent 处理失败：{exc}",
             )
         return OutgoingMessage(user_id=msg.user_id, text=result.text)
+
+    def _is_kimi_mode(self, user_id: str) -> bool:
+        """用户是否处于 Kimi 直连模式"""
+        return self.state.get_kimi_session(user_id) is not None
+
+    def _enter_kimi_mode(self, user_id: str, project: str) -> None:
+        """进入 Kimi 直连模式"""
+        project_path = str(Path(self.cfg.security.workspace) / project)
+        self.state.set_kimi_session(user_id, project, project_path)
+
+    def _exit_kimi_mode(self, user_id: str) -> None:
+        """退出 Kimi 直连模式"""
+        self.state.clear_kimi_session(user_id)
+        self._kimi_pending_project.discard(user_id)
+        self._kimi_pending_exit.discard(user_id)
+
+    async def _handle_kimi_mode(self, user_id: str, text: str) -> OutgoingMessage:
+        """处理 Kimi 直连模式下的用户消息"""
+        force, immediate = self._detect_exit_intent(text)
+
+        if force and immediate:
+            self._exit_kimi_mode(user_id)
+            return OutgoingMessage(
+                user_id=user_id,
+                text="已退出 Kimi 直连模式，主 Agent 接管。",
+            )
+
+        if force:
+            self._kimi_pending_exit.add(user_id)
+            return OutgoingMessage(
+                user_id=user_id,
+                text="当前正在 Kimi 直连模式，回复「确认」退出，回复「取消」继续。",
+            )
+
+        if user_id in self._kimi_pending_exit:
+            if self.confirmation.is_approval(text):
+                self._exit_kimi_mode(user_id)
+                return OutgoingMessage(
+                    user_id=user_id,
+                    text="已退出 Kimi 直连模式，主 Agent 接管。",
+                )
+            if self.confirmation.is_denial(text):
+                self._kimi_pending_exit.discard(user_id)
+                return OutgoingMessage(
+                    user_id=user_id,
+                    text="继续 Kimi 直连模式。",
+                )
+            return OutgoingMessage(
+                user_id=user_id,
+                text="请回复「确认」退出，或「取消」继续。",
+            )
+
+        session = self.state.get_kimi_session(user_id)
+        result = await self.ai.execute(session.project_path, text)
+        output = result.stdout or ""
+        if result.stderr:
+            output += f"\n[stderr]\n{result.stderr}"
+        return OutgoingMessage(
+            user_id=user_id,
+            text=output or "Kimi Code 未返回输出。",
+        )
+
+    def _detect_exit_intent(self, text: str) -> tuple[bool, bool]:
+        """检测退出意图
+
+        Returns:
+            (是否命中退出, 是否立即退出)
+        """
+        normalized = text.lower().replace(" ", "")
+        cfg = self.cfg.agent.kimi_mode
+        for phrase in cfg.force_exit_phrases:
+            if normalized == phrase.lower().replace(" ", ""):
+                return True, True
+        for phrase in cfg.ambiguous_exit_phrases:
+            if normalized == phrase.lower().replace(" ", ""):
+                return True, False
+        return False, False
