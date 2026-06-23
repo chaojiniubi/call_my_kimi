@@ -43,6 +43,15 @@ class BehaviorConfig(BaseModel):
     max_output_length: int = 3000
 
 
+class AgentConfig(BaseModel):
+    """Agent 配置"""
+
+    enabled: bool = False
+    max_iterations: int = 5
+    confirmation_timeout: float = 300.0
+    system_prompt: str = ""
+
+
 class Settings(BaseModel):
     """全局配置模型"""
 
@@ -51,6 +60,7 @@ class Settings(BaseModel):
     llm: LLMConfig
     tools: dict[str, ToolConfig]
     behavior: BehaviorConfig = BehaviorConfig()
+    agent: AgentConfig = AgentConfig()
 
 
 def load_config(path: Path) -> Settings:

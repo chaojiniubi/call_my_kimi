@@ -28,6 +28,7 @@ async def test_integration_smoke(mocker):
     mocker.patch("src.main.FeishuAdapter")
     mocker.patch("src.main.KimiCodeAdapter")
     mocker.patch("src.main.LLMClient")
+    mocker.patch("src.main.AgentOrchestrator")
 
     # 模拟 adapter.start 立即返回，避免阻塞事件循环
     mock_adapter_cls = mocker.patch("src.main.FeishuAdapter")
@@ -39,7 +40,7 @@ async def test_integration_smoke(mocker):
 
     # 断言各组件被正确初始化
     mock_adapter_cls.assert_called_once_with(
-        "cli_test", "secret", ["ou_1"]
+        "cli_test", "secret", ["ou_1"], cfg.platform.encrypt_key
     )
     mock_adapter.start.assert_awaited_once()
     # 验证 start 被传入一个 callable

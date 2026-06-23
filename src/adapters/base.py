@@ -65,3 +65,15 @@ class CodeAssistantAdapter(ABC):
             ExecutionResult: 包含 stdout、stderr、exit_code 的执行结果
         """
         ...
+
+    @abstractmethod
+    async def version(self, timeout: int = 30) -> ExecutionResult:
+        """获取代码助手 CLI 版本
+
+        Args:
+            timeout: 超时时间（秒），默认 30
+
+        Returns:
+            ExecutionResult: 包含 stdout、stderr、exit_code 的执行结果
+        """
+        ...

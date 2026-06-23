@@ -42,7 +42,7 @@ def _make_event(chat_type="p2p", sender_id="user_1", content_text="hello", messa
     """构造模拟的飞书事件对象"""
     event = MagicMock()
     event.event.message.chat_type = chat_type
-    event.event.message.sender.sender_id.open_id = sender_id
+    event.event.sender.sender_id.open_id = sender_id
     event.event.message.content = json.dumps({"text": content_text})
     event.event.message.message_id = message_id
     return event

@@ -3,9 +3,23 @@
 提供 StateManager 用于管理用户会话状态，包括：
 - 待执行的复杂任务计划
 - 用户最近操作的项目路径
+- 待用户确认的危险操作
 """
 
+from dataclasses import dataclass, field
+from time import time
+
 from src.models.message import Command
+
+
+@dataclass
+class PendingApproval:
+    """待用户确认的操作"""
+
+    tool_name: str
+    arguments: dict
+    description: str
+    created_at: float = field(default_factory=time)
 
 
 class StateManager:
@@ -14,11 +28,13 @@ class StateManager:
     管理每个用户的会话状态，支持：
     - 设置/获取待执行的命令
     - 设置/获取最近操作的项目路径
+    - 设置/获取待确认的危险操作
     """
 
     def __init__(self):
         self._plans = {}
         self._last_projects = {}
+        self._pending_approvals = {}
 
     def set_pending(self, user_id: str, cmd: Command) -> None:
         """设置用户待执行的命令"""
@@ -35,3 +51,15 @@ class StateManager:
     def get_last_project(self, user_id: str) -> str | None:
         """获取用户最近操作的项目路径"""
         return self._last_projects.get(user_id)
+
+    def set_pending_approval(self, user_id: str, approval: PendingApproval) -> None:
+        """设置用户待确认的操作"""
+        self._pending_approvals[user_id] = approval
+
+    def get_pending_approval(self, user_id: str) -> PendingApproval | None:
+        """获取用户待确认的操作"""
+        return self._pending_approvals.get(user_id)
+
+    def clear_pending_approval(self, user_id: str) -> None:
+        """清除用户待确认的操作"""
+        self._pending_approvals.pop(user_id, None)

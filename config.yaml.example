@@ -28,3 +28,10 @@ tools:
 behavior:
   auto_push: false
   max_output_length: 3000
+
+# Agent 配置
+agent:
+  enabled: false
+  max_iterations: 5
+  confirmation_timeout: 300.0
+  system_prompt: ""

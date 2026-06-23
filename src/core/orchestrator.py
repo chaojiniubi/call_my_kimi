@@ -1,0 +1,125 @@
+"""Agent 编排器模块
+
+负责按用户实例化 Agent、注册工具、串联各核心组件，对外提供统一的消息处理入口。
+"""
+
+from pathlib import Path
+
+from src.adapters.base import CodeAssistantAdapter, PlatformAdapter
+from src.adapters.kimi_code import KimiCodeAdapter
+from src.agent import Agent, ConversationMemory, ToolRegistry, UserConfirmation
+from src.config import Settings
+from src.core.executor import Executor
+from src.core.git import GitOperator
+from src.core.state import StateManager
+from src.llm.client import LLMClient
+from src.models.message import IncomingMessage, OutgoingMessage
+from src.tools import (
+    DirectoryCreateTool,
+    DirectoryDeleteTool,
+    ExecuteTaskTool,
+    FileDeleteTool,
+    FileReadTool,
+    FileWriteTool,
+    GitPushTool,
+    GitStatusTool,
+    GrepFilesTool,
+    HelpInfoTool,
+    KimiVersionTool,
+    ListDirectoryTool,
+    ListProjectsTool,
+    RunCommandTool,
+)
+
+
+class AgentOrchestrator:
+    """Agent 编排器
+
+    每个用户拥有独立的 Agent 实例，隔离对话记忆和确认状态。
+    """
+
+    def __init__(
+        self,
+        cfg: Settings,
+        adapter: PlatformAdapter,
+        ai: CodeAssistantAdapter | None = None,
+    ):
+        self.cfg = cfg
+        self.adapter = adapter
+        self.llm = LLMClient(cfg.llm)
+        self.state = StateManager()
+        self.git = GitOperator()
+        self.ai = ai or KimiCodeAdapter(cfg.tools["kimi_code"].command)
+        self.executor = Executor(cfg, self.ai, self.git)
+        self.registry = self._build_registry()
+        self._agents: dict[str, Agent] = {}
+
+    def _build_registry(self) -> ToolRegistry:
+        """构建并注册所有工具"""
+        registry = ToolRegistry()
+        workspace = self.cfg.security.workspace
+        registry.register(KimiVersionTool(self.ai))
+        registry.register(ExecuteTaskTool(self.executor, self.state, workspace))
+        registry.register(GitPushTool(self.git, self.state, workspace))
+        registry.register(GitStatusTool(self.git, self.state, workspace))
+        registry.register(ListProjectsTool(workspace))
+        registry.register(HelpInfoTool())
+        # OS 级工具
+        registry.register(FileReadTool(workspace))
+        registry.register(FileWriteTool(workspace))
+        registry.register(FileDeleteTool(workspace))
+        registry.register(DirectoryCreateTool(workspace))
+        registry.register(DirectoryDeleteTool(workspace))
+        registry.register(ListDirectoryTool(workspace))
+        registry.register(GrepFilesTool(workspace))
+        registry.register(RunCommandTool(workspace))
+        return registry
+
+    def _build_system_prompt(self) -> str:
+        """构建 system prompt"""
+        custom = self.cfg.agent.system_prompt.strip()
+        if custom:
+            return custom
+        return (
+            "你是 Call My Kimi，一个本地代码助手。你通过飞书私聊接收用户指令，"
+            "调用本地 Kimi Code CLI 修改 workspace 下的项目代码。\n"
+            "规则：\n"
+            "1. 根据用户意图选择合适工具，不要编造参数。\n"
+            "2. 执行代码修改前，确保项目存在；不确定时可先调用 list_projects。\n"
+            "3. git_push 是危险操作，系统会要求用户确认，你只需调用工具即可。\n"
+            "4. 回复简洁、自然，使用中文。\n"
+            "5. 如果用户请求不清晰，主动询问必要信息。\n"
+            "6. 未经用户明确要求，禁止创建新项目、新目录或新文件；"
+            "禁止擅自修改或删除任何文件。读操作和列目录不受此限。\n"
+            "7. 不要调用 kimi_version、help_info 等与当前任务无关的工具；"
+            "也不要为了确认而反复调用 list_projects。\n"
+            "8. 一旦工具结果足以回答用户，立即停止调用工具，直接回复用户。"
+        )
+
+    def _get_or_create_agent(self, user_id: str) -> Agent:
+        """获取或创建用户的 Agent 实例"""
+        if user_id not in self._agents:
+            memory = ConversationMemory(system_prompt=self._build_system_prompt())
+            confirmation = UserConfirmation(
+                timeout_seconds=self.cfg.agent.confirmation_timeout
+            )
+            self._agents[user_id] = Agent(
+                llm=self.llm,
+                tools=self.registry,
+                memory=memory,
+                confirmation=confirmation,
+                max_iterations=self.cfg.agent.max_iterations,
+            )
+        return self._agents[user_id]
+
+    async def handle(self, msg: IncomingMessage) -> OutgoingMessage:
+        """处理用户消息"""
+        agent = self._get_or_create_agent(msg.user_id)
+        try:
+            result = await agent.run(msg.text, msg.user_id)
+        except Exception as exc:
+            return OutgoingMessage(
+                user_id=msg.user_id,
+                text=f"Agent 处理失败：{exc}",
+            )
+        return OutgoingMessage(user_id=msg.user_id, text=result.text)
