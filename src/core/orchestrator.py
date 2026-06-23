@@ -5,6 +5,8 @@
 
 from pathlib import Path
 
+from loguru import logger
+
 from src.adapters.base import CodeAssistantAdapter, PlatformAdapter
 from src.adapters.kimi_code import KimiCodeAdapter
 from src.agent import Agent, ConversationMemory, ToolRegistry, UserConfirmation
@@ -97,8 +99,8 @@ class AgentOrchestrator:
             "5. 如果用户请求不清晰，主动询问必要信息。\n"
             "6. 未经用户明确要求，禁止创建新项目、新目录或新文件；"
             "禁止擅自修改或删除任何文件。读操作和列目录不受此限。\n"
-            "7. 不要调用 kimi_version、help_info 等与当前任务无关的工具；"
-            "也不要为了确认而反复调用 list_projects。\n"
+            "7. 用户问候、询问能力、查看版本、列出项目等请求，"
+            "应分别调用 help_info、kimi_version、list_projects 等对应工具回答。\n"
             "8. 一旦工具结果足以回答用户，立即停止调用工具，直接回复用户。"
         )
 
@@ -122,6 +124,13 @@ class AgentOrchestrator:
         """处理用户消息"""
         user_id = msg.user_id
         text = msg.text.strip()
+        logger.debug(
+            "处理消息: user_id={}, text={!r}, kimi_mode={}, pending_project={}",
+            user_id,
+            text,
+            self._is_kimi_mode(user_id),
+            user_id in self._kimi_pending_project,
+        )
 
         # 1. Kimi 直连模式
         if self._is_kimi_mode(user_id):
@@ -143,6 +152,7 @@ class AgentOrchestrator:
                 )
             self._kimi_pending_project.discard(user_id)
             self._enter_kimi_mode(user_id, project)
+            logger.info("进入 Kimi 直连模式: user_id={}, project={}", user_id, project)
             return OutgoingMessage(
                 user_id=user_id,
                 text=f"已进入 Kimi 直连模式，项目：{project}。"
@@ -171,19 +181,44 @@ class AgentOrchestrator:
             "判断用户是否想要直接进入 Kimi Code 直连模式，"
             "即绕过主 Agent，把后续消息直接发给 Kimi Code CLI 执行代码修改。\n"
             "仅回答 true 或 false，不要解释。\n"
+            "示例：\n"
+            "- 我要直接跟 kimi 说 → true\n"
+            "- 让 kimi 起来干活 → true\n"
+            "- 我要用 kimi code 直接改代码 → true\n"
+            "- 帮我改一下 call_my_kimi → false\n"
+            "- 你好 → false\n"
             f"用户消息：{text}"
         )
         try:
-            return self.llm.ask(prompt).strip().lower() == "true"
-        except Exception:
+            raw = self.llm.ask(prompt).strip()
+            logger.debug("进入意图识别: text={}, raw={!r}", text, raw)
+            cleaned = raw.lower().strip(".。!！?？")
+            # 只要模型明确返回 true（允许少量标点）就进入
+            result = cleaned == "true" or ("true" in cleaned and "false" not in cleaned)
+            logger.info("进入意图识别结果: text={}, result={}", text, result)
+            return result
+        except Exception as exc:
+            logger.warning("进入意图识别异常: {}", exc)
             return False
 
     def _ask_kimi_project(self, user_id: str) -> OutgoingMessage:
-        """询问用户要操作的项目"""
+        """询问用户要操作的项目，并列出 workspace 下的目录"""
         self._kimi_pending_project.add(user_id)
+        workspace = Path(self.cfg.security.workspace)
+        try:
+            projects = sorted(
+                [p.name for p in workspace.iterdir() if p.is_dir() and not p.name.startswith(".")]
+            )
+            if projects:
+                projects_text = "\n".join(f"• {name}" for name in projects)
+            else:
+                projects_text = "（workspace 下暂无项目目录）"
+        except Exception as exc:
+            logger.warning("列出 workspace 项目失败: {}", exc)
+            projects_text = "（暂时无法列出项目，请直接输入项目名）"
         return OutgoingMessage(
             user_id=user_id,
-            text="请告诉我你想操作 workspace 下的哪个项目？",
+            text=f"请选择你要操作的 workspace 项目，直接回复项目名即可：\n{projects_text}",
         )
 
     def _is_kimi_mode(self, user_id: str) -> bool:
@@ -238,10 +273,32 @@ class AgentOrchestrator:
             )
 
         session = self.state.get_kimi_session(user_id)
-        result = await self.ai.execute(session.project_path, text)
+        logger.info("Kimi 直连模式转发: user_id={}, project_path={}, task={!r}", user_id, session.project_path, text)
+        if isinstance(self.ai, KimiCodeAdapter):
+            result = await self.ai.execute_prompt(session.project_path, text)
+        else:
+            result = await self.ai.execute(session.project_path, text)
+        logger.debug(
+            "Kimi 执行结果: exit_code={}, stdout={!r}, stderr={!r}",
+            result.exit_code,
+            result.stdout,
+            result.stderr,
+        )
         output = result.stdout or ""
         if result.stderr:
             output += f"\n[stderr]\n{result.stderr}"
+        if "No model configured" in result.stderr or "login" in result.stderr.lower():
+            return OutgoingMessage(
+                user_id=user_id,
+                text=(
+                    "Kimi Code CLI 尚未配置模型或登录。\n"
+                    "请在运行本服务的终端执行：\n"
+                    "  kimi\n"
+                    "然后在 TUI 中使用 /login 登录，或设置默认模型。\n"
+                    "也可在 Kimi Code 配置文件中设置 default_model。\n"
+                    "配置完成后重新进入 Kimi 直连模式即可。"
+                ),
+            )
         return OutgoingMessage(
             user_id=user_id,
             text=output or "Kimi Code 未返回输出。",

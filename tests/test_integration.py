@@ -27,7 +27,6 @@ async def test_integration_smoke(mocker):
     mocker.patch("src.main.load_config", return_value=cfg)
     mocker.patch("src.main.FeishuAdapter")
     mocker.patch("src.main.KimiCodeAdapter")
-    mocker.patch("src.main.LLMClient")
     mocker.patch("src.main.AgentOrchestrator")
 
     # 模拟 adapter.start 立即返回，避免阻塞事件循环

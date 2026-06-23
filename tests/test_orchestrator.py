@@ -18,7 +18,8 @@ def orch():
     cfg.agent.kimi_mode.ambiguous_exit_phrases = ["退出"]
     cfg.agent.kimi_mode.timeout_seconds = 1800
     adapter = MagicMock()
-    return AgentOrchestrator(cfg, adapter)
+    ai = MagicMock()
+    return AgentOrchestrator(cfg, adapter, ai=ai)
 
 
 @pytest.mark.anyio
@@ -64,7 +65,20 @@ async def test_handle_enters_kimi_mode_flow(orch):
     orch.llm.ask = MagicMock(return_value="true")
 
     out = await orch.handle(IncomingMessage(user_id="u1", text="我要直接跟 kimi 说"))
-    assert "请告诉我你想操作" in out.text
+    assert "请选择你要操作的 workspace 项目" in out.text
+    assert "u1" in orch._kimi_pending_project
+
+
+@pytest.mark.anyio
+async def test_ask_kimi_project_lists_directories(orch, tmp_path):
+    cfg = orch.cfg
+    cfg.security.workspace = str(tmp_path)
+    (tmp_path / "proj_a").mkdir()
+    (tmp_path / "proj_b").mkdir()
+
+    out = orch._ask_kimi_project("u1")
+    assert "proj_a" in out.text
+    assert "proj_b" in out.text
     assert "u1" in orch._kimi_pending_project
 
 

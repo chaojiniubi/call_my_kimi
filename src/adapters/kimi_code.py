@@ -5,6 +5,7 @@
 """
 
 import asyncio
+import json
 
 from src.adapters.base import CodeAssistantAdapter
 from src.models.message import ExecutionResult
@@ -66,7 +67,49 @@ class KimiCodeAdapter(CodeAssistantAdapter):
         Returns:
             ExecutionResult: 包含 stdout、stderr、exit_code 的执行结果
         """
-        return await self._run(task, cwd=project_path, timeout=timeout)
+        return await self._run("-p", task, cwd=project_path, timeout=timeout)
+
+    async def execute_prompt(self, project_path: str, task: str, timeout: int = 600) -> ExecutionResult:
+        """以 prompt 模式执行，并尝试返回最终回复（过滤思考过程）
+
+        使用 `--output-format stream-json` 获取结构化输出，解析出
+        role=assistant 且包含 content 的片段，忽略 tool_calls、meta
+        和中间思考内容。
+
+        Args:
+            project_path: 项目根目录路径
+            task: 任务描述字符串
+            timeout: 超时时间（秒），默认 600
+
+        Returns:
+            ExecutionResult: stdout 为解析后的最终回复，stderr 保留原样
+        """
+        result = await self._run(
+            "-p", task, "--output-format", "stream-json",
+            cwd=project_path, timeout=timeout,
+        )
+        if result.exit_code != 0:
+            return result
+
+        contents: list[str] = []
+        for line in result.stdout.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                data = json.loads(line)
+            except json.JSONDecodeError:
+                # stream-json 中可能夹杂工具 stdout 等非 JSON 行，忽略
+                continue
+            if data.get("role") == "assistant" and isinstance(data.get("content"), str):
+                contents.append(data["content"])
+
+        final_output = "\n\n".join(contents) if contents else result.stdout
+        return ExecutionResult(
+            stdout=final_output,
+            stderr=result.stderr,
+            exit_code=result.exit_code,
+        )
 
     async def version(self, timeout: int = 30) -> ExecutionResult:
         """获取 Kimi Code CLI 版本

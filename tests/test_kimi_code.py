@@ -28,7 +28,7 @@ async def test_execute_success(adapter):
         result = await adapter.execute("/tmp/project", "fix bug")
 
     mock_exec.assert_called_once_with(
-        "kimi", "fix bug",
+        "kimi", "-p", "fix bug",
         cwd="/tmp/project",
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
@@ -55,7 +55,52 @@ async def test_execute_failure(adapter):
 
 
 @pytest.mark.asyncio
-async def test_execute_timeout(adapter):
+async def test_execute_prompt_parses_stream_json(adapter):
+    """测试 prompt 模式解析 stream-json 最终回复"""
+    stdout_lines = [
+        '{"role":"assistant","tool_calls":[{"type":"function","id":"t1","function":{"name":"Bash","arguments":"{}"}}]}',
+        '{"role":"tool","tool_call_id":"t1","content":"tool output"}',
+        '{"role":"assistant","content":"最终答案"}',
+        '{"role":"meta","type":"session.resume_hint","session_id":"s1","command":"kimi -r s1","content":"hint"}',
+    ]
+    mock_proc = AsyncMock()
+    mock_proc.communicate.return_value = ("\n".join(stdout_lines).encode(), b"")
+    mock_proc.returncode = 0
+
+    with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
+        result = await adapter.execute_prompt("/tmp/project", "task")
+
+    assert result.exit_code == 0
+    assert "最终答案" in result.stdout
+    assert "tool output" not in result.stdout
+    assert "session.resume_hint" not in result.stdout
+
+
+@pytest.mark.asyncio
+async def test_execute_prompt_keeps_stderr_on_error(adapter):
+    """测试 prompt 模式失败时保留 stderr"""
+    mock_proc = AsyncMock()
+    mock_proc.communicate.return_value = (b"", b"No model configured")
+    mock_proc.returncode = 1
+
+    with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
+        result = await adapter.execute_prompt("/tmp/project", "task")
+
+    assert result.exit_code == 1
+    assert "No model configured" in result.stderr
+
+
+@pytest.mark.asyncio
+async def test_execute_prompt_fallback_on_plain_text(adapter):
+    """测试非 JSON 输出时回退到原始 stdout"""
+    mock_proc = AsyncMock()
+    mock_proc.communicate.return_value = (b"plain text", b"")
+    mock_proc.returncode = 0
+
+    with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
+        result = await adapter.execute_prompt("/tmp/project", "task")
+
+    assert result.stdout == "plain text"
     """测试超时场景"""
     mock_proc = AsyncMock()
     mock_proc.communicate = AsyncMock(side_effect=asyncio.TimeoutError)
@@ -77,7 +122,7 @@ async def test_custom_command():
         await custom_adapter.execute("/tmp/project", "task")
 
     mock_exec.assert_called_once_with(
-        "/usr/local/bin/kimi", "task",
+        "/usr/local/bin/kimi", "-p", "task",
         cwd="/tmp/project",
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,

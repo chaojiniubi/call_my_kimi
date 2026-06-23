@@ -67,10 +67,51 @@ Agent 通常不需要进入 TUI，但在交互场景下可用：
 | `/export` | 导出当前会话为 Markdown |
 | `/status` | 显示版本、模型、工作目录、权限模式 |
 
+## 登录与模型配置
+
+非交互调用 `kimi -p "..."` 前，必须完成登录或配置默认模型，否则报错：
+
+```
+Error: No model configured. Run `kimi` and use /login to sign in, then retry;
+or set default_model in config.toml.
+```
+
+### 处理步骤
+
+1. **交互登录（推荐）**
+
+   在运行 Call My Kimi 服务的同一用户下打开终端，执行：
+
+   ```bash
+   kimi
+   ```
+
+   进入 TUI 后使用斜杠命令：
+
+   ```
+   /login
+   ```
+
+   按提示完成登录。登录成功后，`~/.kimi-code/config.toml` 会写入默认 provider 和模型，后续 `kimi -p` 可直接使用。
+
+2. **手动配置默认模型**
+
+   编辑 `~/.kimi-code/config.toml`，添加：
+
+   ```toml
+   default_model = "kimi-default"
+   ```
+
+   具体可用模型别名以 Kimi Code CLI 文档为准。
+
+3. **服务侧提示**
+
+   若用户已完成登录但服务仍报此错，检查服务进程的用户与环境变量 `USERPROFILE` 是否和登录终端一致。Kimi Code 配置按用户目录隔离。
+
 ## 数据存放
 
 - Linux/macOS: `~/.kimi-code/`
-- Windows: 用户目录下
+- Windows: `C:\Users\<用户名>\.kimi-code\`
 - 可通过环境变量 `KIMI_CODE_HOME` 迁移
 
 ## 安全约束
