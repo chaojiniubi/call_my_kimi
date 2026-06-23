@@ -55,6 +55,9 @@ class AgentOrchestrator:
         self._agents: dict[str, Agent] = {}
         self._kimi_pending_project: set[str] = set()
         self._kimi_pending_exit: set[str] = set()
+        self.confirmation = UserConfirmation(
+            timeout_seconds=self.cfg.agent.confirmation_timeout
+        )
 
     def _build_registry(self) -> ToolRegistry:
         """构建并注册所有工具"""
