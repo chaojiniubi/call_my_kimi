@@ -35,3 +35,13 @@ agent:
   max_iterations: 5
   confirmation_timeout: 300.0
   system_prompt: ""
+  kimi_mode:
+    force_exit_phrases:
+      - "退出kimi code"
+      - "关闭kimi code"
+      - "结束kimi code"
+    ambiguous_exit_phrases:
+      - "退出"
+      - "结束"
+      - "关闭"
+    timeout_seconds: 1800

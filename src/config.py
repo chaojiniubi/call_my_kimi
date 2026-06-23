@@ -43,6 +43,22 @@ class BehaviorConfig(BaseModel):
     max_output_length: int = 3000
 
 
+class KimiModeConfig(BaseModel):
+    """Kimi 直连模式配置"""
+
+    force_exit_phrases: list[str] = [
+        "退出kimi code",
+        "关闭kimi code",
+        "结束kimi code",
+    ]
+    ambiguous_exit_phrases: list[str] = [
+        "退出",
+        "结束",
+        "关闭",
+    ]
+    timeout_seconds: float = 1800.0
+
+
 class AgentConfig(BaseModel):
     """Agent 配置"""
 
@@ -50,6 +66,7 @@ class AgentConfig(BaseModel):
     max_iterations: int = 5
     confirmation_timeout: float = 300.0
     system_prompt: str = ""
+    kimi_mode: KimiModeConfig = KimiModeConfig()
 
 
 class Settings(BaseModel):

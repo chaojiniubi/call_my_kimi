@@ -38,3 +38,19 @@ behavior:
     assert s.tools["shell"].default_timeout == 600
     assert s.behavior.auto_push is False
     assert s.behavior.max_output_length == 3000
+
+
+def test_kimi_mode_config_defaults():
+    from src.config import KimiModeConfig
+
+    cfg = KimiModeConfig()
+    assert "退出kimi code" in cfg.force_exit_phrases
+    assert "退出" in cfg.ambiguous_exit_phrases
+    assert cfg.timeout_seconds == 1800
+
+
+def test_agent_config_has_kimi_mode():
+    from src.config import AgentConfig
+
+    cfg = AgentConfig()
+    assert cfg.kimi_mode.timeout_seconds == 1800
