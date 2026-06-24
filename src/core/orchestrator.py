@@ -58,6 +58,7 @@ class AgentOrchestrator:
         self._agents: dict[str, Agent] = {}
         self._kimi_pending_project: set[str] = set()
         self._kimi_pending_exit: set[str] = set()
+        self._kimi_project_choices: dict[str, list[str]] = {}
         self.confirmation = UserConfirmation(
             timeout_seconds=self.cfg.agent.confirmation_timeout
         )
@@ -138,7 +139,7 @@ class AgentOrchestrator:
 
         # 2. 等待用户回复项目名以进入 Kimi 模式
         if user_id in self._kimi_pending_project:
-            project = text
+            project = self._resolve_project_choice(user_id, text)
             if not is_safe_path(self.cfg.security.workspace, project):
                 return OutgoingMessage(
                     user_id=user_id,
@@ -210,7 +211,10 @@ class AgentOrchestrator:
                 [p.name for p in workspace.iterdir() if p.is_dir() and not p.name.startswith(".")]
             )
             if projects:
-                projects_text = "\n".join(f"• {name}" for name in projects)
+                self._kimi_project_choices[user_id] = projects
+                projects_text = "\n".join(
+                    f"{idx}. {name}" for idx, name in enumerate(projects, start=1)
+                )
             else:
                 projects_text = "（workspace 下暂无项目目录）"
         except Exception as exc:
@@ -218,8 +222,45 @@ class AgentOrchestrator:
             projects_text = "（暂时无法列出项目，请直接输入项目名）"
         return OutgoingMessage(
             user_id=user_id,
-            text=f"请选择你要操作的 workspace 项目，直接回复项目名即可：\n{projects_text}",
+            text=f"请选择你要操作的 workspace 项目，回复序号（如 1）或项目名即可：\n{projects_text}",
         )
+
+    def _resolve_project_choice(self, user_id: str, text: str) -> str:
+        """将用户回复解析为项目名
+
+        支持：
+        - 数字序号，如 1、2
+        - 中文序数，如 第一个、第二个、第1个
+        - 直接输入项目名
+        """
+        projects = self._kimi_project_choices.get(user_id, [])
+        normalized = text.strip().lower().replace(" ", "")
+
+        # 中文序数词映射（覆盖常见前几个）
+        chinese_ordinals = {
+            "一": 1, "1": 1, "二": 2, "2": 2,
+            "三": 3, "3": 3, "四": 4, "4": 4,
+            "五": 5, "5": 5, "六": 6, "6": 6,
+            "七": 7, "7": 7, "八": 8, "8": 8,
+            "九": 9, "9": 9, "十": 10, "10": 10,
+        }
+
+        # 尝试匹配「第X个」或「第X」
+        if normalized.startswith("第"):
+            suffix = normalized[1:].removesuffix("个")
+            if suffix in chinese_ordinals:
+                idx = chinese_ordinals[suffix] - 1
+                if 0 <= idx < len(projects):
+                    return projects[idx]
+
+        # 尝试纯数字
+        if normalized.isdigit():
+            idx = int(normalized) - 1
+            if 0 <= idx < len(projects):
+                return projects[idx]
+
+        # 默认按项目名处理
+        return text.strip()
 
     def _is_kimi_mode(self, user_id: str) -> bool:
         """用户是否处于 Kimi 直连模式"""
@@ -235,6 +276,7 @@ class AgentOrchestrator:
         self.state.clear_kimi_session(user_id)
         self._kimi_pending_project.discard(user_id)
         self._kimi_pending_exit.discard(user_id)
+        self._kimi_project_choices.pop(user_id, None)
 
     async def _handle_kimi_mode(self, user_id: str, text: str) -> OutgoingMessage:
         """处理 Kimi 直连模式下的用户消息"""

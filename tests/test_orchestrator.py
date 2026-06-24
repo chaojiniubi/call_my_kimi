@@ -77,9 +77,40 @@ async def test_ask_kimi_project_lists_directories(orch, tmp_path):
     (tmp_path / "proj_b").mkdir()
 
     out = orch._ask_kimi_project("u1")
-    assert "proj_a" in out.text
-    assert "proj_b" in out.text
+    assert "1. proj_a" in out.text
+    assert "2. proj_b" in out.text
     assert "u1" in orch._kimi_pending_project
+    assert orch._kimi_project_choices["u1"] == ["proj_a", "proj_b"]
+
+
+@pytest.mark.anyio
+async def test_handle_pending_project_by_number(orch, tmp_path):
+    cfg = orch.cfg
+    cfg.security.workspace = str(tmp_path)
+    (tmp_path / "proj_a").mkdir()
+    (tmp_path / "proj_b").mkdir()
+
+    orch._ask_kimi_project("u1")
+    out = await orch.handle(IncomingMessage(user_id="u1", text="2"))
+    assert "已进入 Kimi 直连模式" in out.text
+    assert orch._is_kimi_mode("u1") is True
+    session = orch.state.get_kimi_session("u1")
+    assert session.project == "proj_b"
+
+
+@pytest.mark.anyio
+async def test_handle_pending_project_by_chinese_ordinal(orch, tmp_path):
+    cfg = orch.cfg
+    cfg.security.workspace = str(tmp_path)
+    (tmp_path / "proj_a").mkdir()
+    (tmp_path / "proj_b").mkdir()
+
+    orch._ask_kimi_project("u1")
+    out = await orch.handle(IncomingMessage(user_id="u1", text="第一个"))
+    assert "已进入 Kimi 直连模式" in out.text
+    assert orch._is_kimi_mode("u1") is True
+    session = orch.state.get_kimi_session("u1")
+    assert session.project == "proj_a"
 
 
 @pytest.mark.anyio
