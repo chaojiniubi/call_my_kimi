@@ -9,7 +9,9 @@
 """
 
 import asyncio
+import io
 import json
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -19,12 +21,13 @@ from src.models.message import IncomingMessage, OutgoingMessage
 
 
 @pytest.fixture
-def adapter():
+def adapter(tmp_path):
     """提供已初始化的 FeishuAdapter 实例"""
     return FeishuAdapter(
         app_id="test_app_id",
         app_secret="test_app_secret",
         whitelist=["user_1", "user_2"],
+        workspace=str(tmp_path),
     )
 
 
@@ -36,15 +39,17 @@ def test_instantiate(adapter):
     assert adapter.app_id == "test_app_id"
     assert adapter.app_secret == "test_app_secret"
     assert adapter.whitelist == {"user_1", "user_2"}
+    assert adapter.workspace.exists()
 
 
-def _make_event(chat_type="p2p", sender_id="user_1", content_text="hello", message_id="msg_123"):
+def _make_event(chat_type="p2p", sender_id="user_1", msg_type="text", content=None, message_id="msg_123"):
     """构造模拟的飞书事件对象"""
     event = MagicMock()
     event.event.message.chat_type = chat_type
     event.event.sender.sender_id.open_id = sender_id
-    event.event.message.content = json.dumps({"text": content_text})
+    event.event.message.content = json.dumps(content if content is not None else {"text": "hello"})
     event.event.message.message_id = message_id
+    event.event.message.msg_type = msg_type
     return event
 
 
@@ -71,7 +76,7 @@ async def test_on_event_parses_p2p_message(adapter):
     """白名单用户的私聊消息应正确解析并调用 handler"""
     handler_mock = AsyncMock()
     adapter.handler = handler_mock
-    event = _make_event(sender_id="user_1", content_text="run tests", message_id="msg_456")
+    event = _make_event(sender_id="user_1", content={"text": "run tests"}, message_id="msg_456")
     adapter._on_event(event)
     # 给事件循环一个机会执行 create_task 创建的任务
     await asyncio.sleep(0)
@@ -88,13 +93,67 @@ async def test_on_event_empty_text(adapter):
     """消息内容中无 text 字段时，text 默认为空字符串"""
     handler_mock = AsyncMock()
     adapter.handler = handler_mock
-    event = _make_event(sender_id="user_2")
-    event.event.message.content = json.dumps({})
+    event = _make_event(sender_id="user_2", content={})
     adapter._on_event(event)
     # 给事件循环一个机会执行 create_task 创建的任务
     await asyncio.sleep(0)
     incoming = handler_mock.call_args[0][0]
     assert incoming.text == ""
+
+
+@pytest.mark.asyncio
+async def test_on_event_downloads_image(adapter):
+    """图片消息应下载并填充 image_paths"""
+    handler_mock = AsyncMock()
+    adapter.handler = handler_mock
+
+    response = MagicMock()
+    response.success.return_value = True
+    response.file = io.BytesIO(b"fake-image-data")
+
+    with patch.object(adapter._client.im.v1, "message_resource") as mock_resource:
+        mock_resource.get.return_value = response
+        event = _make_event(
+            sender_id="user_1",
+            msg_type="image",
+            content={"image_key": "img_abc"},
+            message_id="msg_img",
+        )
+        adapter._on_event(event)
+        await asyncio.sleep(0)
+
+    handler_mock.assert_called_once()
+    incoming = handler_mock.call_args[0][0]
+    assert incoming.user_id == "user_1"
+    assert len(incoming.image_paths) == 1
+    assert "img_abc" in incoming.image_paths[0]
+    assert Path(incoming.image_paths[0]).exists()
+
+
+@pytest.mark.asyncio
+async def test_on_event_downloads_video(adapter):
+    """视频消息应下载并填充 video_paths"""
+    handler_mock = AsyncMock()
+    adapter.handler = handler_mock
+
+    response = MagicMock()
+    response.success.return_value = True
+    response.file = io.BytesIO(b"fake-video-data")
+
+    with patch.object(adapter._client.im.v1, "message_resource") as mock_resource:
+        mock_resource.get.return_value = response
+        event = _make_event(
+            sender_id="user_1",
+            msg_type="media",
+            content={"file_key": "media_abc"},
+            message_id="msg_vid",
+        )
+        adapter._on_event(event)
+        await asyncio.sleep(0)
+
+    incoming = handler_mock.call_args[0][0]
+    assert len(incoming.video_paths) == 1
+    assert "media_abc" in incoming.video_paths[0]
 
 
 @pytest.mark.asyncio

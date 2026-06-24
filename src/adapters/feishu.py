@@ -1,7 +1,7 @@
 """飞书适配器模块
 
 基于飞书开放平台 WebSocket 的机器人适配器实现，支持：
-- 接收用户私聊消息（需白名单校验）
+- 接收用户私聊消息（文本、图片、视频、文件，需白名单校验）
 - 向用户发送文本回复
 
 依赖：lark-oapi SDK
@@ -9,13 +9,17 @@
 
 import asyncio
 import json
+import shutil
 import time
+from pathlib import Path
 
 import lark_oapi as lark
 from lark_oapi import Client
 from lark_oapi.api.im.v1 import (
     CreateMessageRequest,
     CreateMessageRequestBody,
+    GetMessageResourceRequest,
+    GetMessageResourceRequestBuilder,
     P2ImMessageReceiveV1,
 )
 from lark_oapi.ws.client import Client as WebsocketClient
@@ -31,25 +35,36 @@ class FeishuAdapter(PlatformAdapter):
     职责：
     - 通过飞书 WebSocket 接收用户私聊消息
     - 校验发送者是否在白名单中
+    - 下载图片/视频等媒体资源到 workspace/temp_file/<user_id>/
     - 通过飞书 API 发送文本回复
     """
 
     MAX_RETRIES = 3
     RETRY_DELAY = 1.0
+    VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".flv", ".wmv"}
 
-    def __init__(self, app_id: str, app_secret: str, whitelist: list[str], encrypt_key: str = ""):
+    def __init__(
+        self,
+        app_id: str,
+        app_secret: str,
+        whitelist: list[str],
+        workspace: str,
+        encrypt_key: str = "",
+    ):
         """初始化飞书适配器
 
         Args:
             app_id: 飞书自建应用 App ID
             app_secret: 飞书自建应用 App Secret
             whitelist: 允许交互的用户 open_id 列表
+            workspace: 工作区根目录，用于存放下载的临时媒体文件
             encrypt_key: 飞书事件加密密钥，为空时不校验事件签名
         """
         self.app_id = app_id
         self.app_secret = app_secret
         self.encrypt_key = encrypt_key
         self.whitelist = set(whitelist)
+        self.workspace = Path(workspace)
         self.handler = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._client = Client.builder().app_id(self.app_id).app_secret(self.app_secret).build()
@@ -72,32 +87,165 @@ class FeishuAdapter(PlatformAdapter):
         # 避免与主 asyncio 事件循环冲突。
         await asyncio.to_thread(client.start)
 
+    def _user_temp_dir(self, user_id: str) -> Path:
+        """返回该用户的临时媒体目录"""
+        return self.workspace / "temp_file" / user_id
+
+    def _ensure_user_temp_dir(self, user_id: str) -> Path:
+        """确保该用户的临时媒体目录存在"""
+        temp_dir = self._user_temp_dir(user_id)
+        temp_dir.mkdir(parents=True, exist_ok=True)
+        return temp_dir
+
+    @staticmethod
+    def _is_video(file_name: str | None) -> bool:
+        """根据扩展名判断是否为视频文件"""
+        if not file_name:
+            return False
+        return Path(file_name).suffix.lower() in FeishuAdapter.VIDEO_EXTENSIONS
+
+    @staticmethod
+    def _sanitize_file_name(name: str) -> str:
+        """清理文件名中不适合文件系统的字符"""
+        # 保留常见字符，移除路径分隔符和空白
+        keep_chars = (" ", ".", "_", "-")
+        sanitized = "".join(c for c in name if c.isalnum() or c in keep_chars)
+        return sanitized.strip() or "media"
+
+    def _download_media(
+        self,
+        user_id: str,
+        message_id: str,
+        file_key: str,
+        resource_type: str,
+        file_name: str | None = None,
+    ) -> Path | None:
+        """下载飞书媒体资源并保存到临时目录
+
+        Args:
+            user_id: 用户 open_id
+            message_id: 飞书消息 ID
+            file_key: 资源 key（image_key / file_key）
+            resource_type: 资源类型，"image" 或 "file"
+            file_name: 文件原始名称，用于推断扩展名
+
+        Returns:
+            保存后的本地路径，失败返回 None
+        """
+        if not file_key:
+            return None
+
+        request = (
+            GetMessageResourceRequestBuilder()
+            .message_id(message_id)
+            .file_key(file_key)
+            .type(resource_type)
+            .build()
+        )
+        try:
+            response = self._client.im.v1.message_resource.get(request)
+        except Exception as exc:
+            logger.error("下载飞书媒体资源失败: {}", exc)
+            return None
+
+        if not response.success():
+            logger.error(
+                "下载飞书媒体资源失败: message_id={}, file_key={}, code={}",
+                message_id,
+                file_key,
+                getattr(response, "code", "unknown"),
+            )
+            return None
+
+        temp_dir = self._ensure_user_temp_dir(user_id)
+
+        # 确定扩展名
+        if file_name:
+            suffix = Path(file_name).suffix.lower()
+            base = self._sanitize_file_name(Path(file_name).stem)
+        else:
+            suffix = ".png" if resource_type == "image" else ""
+            base = "media"
+
+        # 用 message_id + file_key 保证唯一，避免文件名冲突
+        safe_key = file_key.replace("/", "_").replace(":", "_")
+        local_name = f"{base}_{safe_key}{suffix}"
+        local_path = temp_dir / local_name
+
+        try:
+            with open(local_path, "wb") as f:
+                shutil.copyfileobj(response.file, f)
+            logger.info("媒体资源已保存: {}", local_path)
+            return local_path
+        except Exception as exc:
+            logger.error("保存媒体资源失败: {}", exc)
+            return None
+        finally:
+            try:
+                response.file.close()
+            except Exception:
+                pass
+
     def _on_event(self, event: P2ImMessageReceiveV1) -> None:
         """处理飞书消息事件
 
         仅处理私聊（p2p）消息，且发送者需在白名单中。
         解析消息后通过主事件循环调度 handler。
-
-        Args:
-            event: 飞书事件对象，预期为 P2ImMessageReceiveV1 类型。
         """
         msg = event.event.message
         sender = event.event.sender.sender_id.open_id
-        logger.info(f"收到飞书消息: chat_type={msg.chat_type}, sender={sender}")
+        logger.info(f"收到飞书消息: chat_type={msg.chat_type}, sender={sender}, type={msg.msg_type}")
         if msg.chat_type != "p2p":
             return
         if sender not in self.whitelist:
             logger.warning(f"发送者 {sender} 不在白名单中，忽略消息")
             return
-        content = json.loads(msg.content)
+
+        text = ""
+        image_paths: list[str] = []
+        video_paths: list[str] = []
+
+        try:
+            content = json.loads(msg.content)
+        except json.JSONDecodeError:
+            content = {}
+
+        if msg.msg_type == "text":
+            text = content.get("text", "")
+        elif msg.msg_type == "image":
+            image_key = content.get("image_key", "")
+            local_path = self._download_media(sender, msg.message_id, image_key, "image")
+            if local_path:
+                image_paths.append(str(local_path))
+        elif msg.msg_type == "media":
+            # 飞书 video 消息类型为 media
+            file_key = content.get("file_key", "")
+            local_path = self._download_media(sender, msg.message_id, file_key, "file")
+            if local_path:
+                video_paths.append(str(local_path))
+        elif msg.msg_type == "file":
+            file_key = content.get("file_key", "")
+            file_name = content.get("file_name", "")
+            local_path = self._download_media(sender, msg.message_id, file_key, "file", file_name)
+            if local_path:
+                if self._is_video(file_name):
+                    video_paths.append(str(local_path))
+                else:
+                    # 非视频文件暂时按图片路径传递，由 Kimi 自行判断是否可读
+                    image_paths.append(str(local_path))
+        else:
+            logger.warning(f"暂不支持的飞书消息类型: {msg.msg_type}")
+            return
+
         incoming = IncomingMessage(
             user_id=sender,
-            text=content.get("text", ""),
+            text=text,
             message_id=msg.message_id,
+            image_paths=image_paths,
+            video_paths=video_paths,
         )
         if self.handler:
             if self._loop is None:
-                # 未调用 start() 时的回退（如测试环境）
                 task = asyncio.create_task(self.handler(incoming))
                 task.add_done_callback(self._on_handler_done)
             else:

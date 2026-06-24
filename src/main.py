@@ -23,6 +23,7 @@ async def main():
         cfg.platform.app_id,
         cfg.platform.app_secret,
         cfg.security.whitelist,
+        cfg.security.workspace,
         cfg.platform.encrypt_key,
     )
     ai = KimiCodeAdapter(cfg.tools["kimi_code"].command)

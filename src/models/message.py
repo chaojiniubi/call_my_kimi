@@ -15,6 +15,8 @@ class IncomingMessage(BaseModel):
     user_id: str
     text: str
     message_id: str = ""
+    image_paths: list[str] = []
+    video_paths: list[str] = []
 
 
 class Command(BaseModel):

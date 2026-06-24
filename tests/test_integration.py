@@ -39,7 +39,7 @@ async def test_integration_smoke(mocker):
 
     # 断言各组件被正确初始化
     mock_adapter_cls.assert_called_once_with(
-        "cli_test", "secret", ["ou_1"], cfg.platform.encrypt_key
+        "cli_test", "secret", ["ou_1"], "/tmp/ws", cfg.platform.encrypt_key
     )
     mock_adapter.start.assert_awaited_once()
     # 验证 start 被传入一个 callable

@@ -135,7 +135,7 @@ class AgentOrchestrator:
 
         # 1. Kimi 直连模式
         if self._is_kimi_mode(user_id):
-            return await self._handle_kimi_mode(user_id, text)
+            return await self._handle_kimi_mode(user_id, msg)
 
         # 2. 等待用户回复项目名以进入 Kimi 模式
         if user_id in self._kimi_pending_project:
@@ -277,9 +277,39 @@ class AgentOrchestrator:
         self._kimi_pending_project.discard(user_id)
         self._kimi_pending_exit.discard(user_id)
         self._kimi_project_choices.pop(user_id, None)
+        self._cleanup_kimi_temp_files(user_id)
 
-    async def _handle_kimi_mode(self, user_id: str, text: str) -> OutgoingMessage:
+    def _cleanup_kimi_temp_files(self, user_id: str) -> None:
+        """清理该用户在直连模式下产生的临时媒体文件"""
+        temp_dir = Path(self.cfg.security.workspace) / "temp_file" / user_id
+        if not temp_dir.exists():
+            return
+        try:
+            import shutil
+            shutil.rmtree(temp_dir)
+            logger.info("清理 Kimi 临时文件: user_id={}, path={}", user_id, temp_dir)
+        except Exception as exc:
+            logger.warning("清理 Kimi 临时文件失败: user_id={}, exc={}", user_id, exc)
+
+    def _build_kimi_prompt(self, msg: IncomingMessage) -> str:
+        """将文字与图片/视频路径拼接成 Kimi Code CLI 可识别的 prompt"""
+        text = msg.text.strip()
+        media_refs: list[str] = []
+        for path in msg.image_paths + msg.video_paths:
+            posix_path = Path(path).as_posix()
+            media_refs.append(f"@{posix_path}")
+
+        if not text and not media_refs:
+            return ""
+        if not text:
+            return f"请分析以下媒体：{' '.join(media_refs)}"
+        if not media_refs:
+            return text
+        return f"{text}\n{' '.join(media_refs)}"
+
+    async def _handle_kimi_mode(self, user_id: str, msg: IncomingMessage) -> OutgoingMessage:
         """处理 Kimi 直连模式下的用户消息"""
+        text = msg.text.strip()
         force, immediate = self._detect_exit_intent(text)
 
         if force and immediate:
@@ -314,12 +344,19 @@ class AgentOrchestrator:
                 text="请回复「确认」退出，或「取消」继续。",
             )
 
+        prompt = self._build_kimi_prompt(msg)
+        if not prompt:
+            return OutgoingMessage(
+                user_id=user_id,
+                text="未能识别到有效内容，请发送文字或图片/视频。",
+            )
+
         session = self.state.get_kimi_session(user_id)
-        logger.info("Kimi 直连模式转发: user_id={}, project_path={}, task={!r}", user_id, session.project_path, text)
+        logger.info("Kimi 直连模式转发: user_id={}, project_path={}, prompt={!r}", user_id, session.project_path, prompt)
         if isinstance(self.ai, KimiCodeAdapter):
-            result = await self.ai.execute_prompt(session.project_path, text)
+            result = await self.ai.execute_prompt(session.project_path, prompt)
         else:
-            result = await self.ai.execute(session.project_path, text)
+            result = await self.ai.execute(session.project_path, prompt)
         logger.debug(
             "Kimi 执行结果: exit_code={}, stdout={!r}, stderr={!r}",
             result.exit_code,
