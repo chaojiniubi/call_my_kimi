@@ -35,6 +35,7 @@
 
 - [设计总览](docs/design/overview.md) — 需求摘要、核心能力、安全设计、扩展性
 - [架构设计](docs/design/architecture.md) — 组件职责、数据流、执行策略、错误处理
+- [Kimi 直连模式功能说明](docs/design/kimi-direct-mode.md) — 数字序号选择、图片/视频支持、临时文件清理
 
 ### 开发
 

@@ -10,6 +10,8 @@
 
 采用本地常驻服务 + 飞书 WebSocket 长连接，无需公网 IP 或内网穿透。
 
+支持 Kimi 直连模式：用户表达「直接跟 Kimi 说」意图后，Agent 进入挂机状态，消息直接转发给 Kimi Code CLI。
+
 ## 核心组件
 
 | 组件 | 文件 | 职责 |
@@ -24,23 +26,55 @@
 | `Executor` | `src/core/executor.py` | 执行编排与项目存在检查 |
 | `GitOperator` | `src/core/git.py` | 执行 `git status` / `git diff` / `git push` |
 | `MessageFormatter` | `src/core/formatter.py` | 格式化输出 |
-| `StateManager` | `src/core/state.py` | 管理用户 pending 计划与最近项目 |
+| `StateManager` | `src/core/state.py` | 管理用户 pending 计划、最近项目、Kimi 会话 |
+| `Agent` | `src/agent/agent.py` | ReAct 工具调用循环 |
+| `ToolRegistry` | `src/agent/registry.py` | 工具注册与执行 |
+| `ConversationMemory` | `src/agent/memory.py` | 单用户 LLM 对话历史 |
+| `UserConfirmation` | `src/agent/confirmation.py` | 危险操作确认管理 |
 
 ## 数据流
 
+### 主流程
+
 1. `FeishuAdapter` 接收私聊消息并校验 `open_id` 白名单。
-2. `CommandParser` 解析项目名与任务。
-3. `TaskPlanner` 调用 `LLMClient` 判断复杂度：简单则直接执行；复杂则生成计划，用户回复「执行」后再运行。
-4. `KimiCodeAdapter` 在目标目录执行 `kimi` CLI。
-5. `GitOperator` 收集 `git diff`、exit code、输出。
-6. `MessageFormatter` 格式化结果并私聊回复。
-7. 用户回复「推送」时，`GitOperator.push` 并通知结果。
+2. `AgentOrchestrator.handle()` 按用户状态路由：
+   - 已在 Kimi 直连模式 → 直接转发给 `KimiCodeAdapter`。
+   - 等待项目选择 → 解析项目名并进入模式。
+   - 其他 → 由 `Agent` 根据意图选择工具执行。
+3. `KimiCodeAdapter` 在目标目录执行 `kimi` CLI。
+4. `GitOperator` 收集 `git diff`、exit code、输出。
+5. `MessageFormatter` 格式化结果并私聊回复。
+6. 用户回复「推送」时，`GitOperator.push` 并通知结果。
+
+### Kimi 直连模式数据流
+
+1. `FeishuAdapter` 接收文本/图片/视频/文件消息，下载媒体到 `workspace/temp_file/<user_id>/`。
+2. `AgentOrchestrator._handle_kimi_mode()` 拼接文字与 `@path` 媒体引用。
+3. `KimiCodeAdapter.execute_prompt()` 执行并解析 stream-json 输出。
+4. 结果回传飞书；退出模式时清理临时媒体目录。
 
 ## 执行策略
 
-### 简单/复杂判断
+### 主 Agent 执行
 
-`TaskPlanner` 调用 LLM，输出结构化结果：`{"complexity": "simple|complex", "reason": "..."}`。复杂任务进入 Plan Mode，先生成计划发用户确认。
+主 `Agent` 使用 ReAct 循环，根据用户意图选择工具：
+
+- 列项目：`list_projects`
+- 改代码：`execute_task`
+- 查 Git 状态：`git_status`
+- 推送：`git_push`（危险操作，需用户确认）
+- 问候/帮助：`help_info`
+- 查看版本：`kimi_version`
+
+### Kimi 直连模式
+
+- 不经过主 `Agent` 记忆。
+- 文字与媒体路径直接作为 Kimi Code CLI 的 task 参数。
+- 退出后用户上下文独立，不影响主 `Agent`。
+
+### 简单/复杂判断（旧逻辑，已逐步迁移）
+
+`TaskPlanner` 调用 LLM，输出结构化结果：`{"complexity": "simple|complex", "reason": "..."}`。复杂任务进入 Plan Mode，先生成计划发用户确认。当前主入口已由 Agent 框架接管，保留供兼容性参考。
 
 ### 推送流程
 
@@ -56,3 +90,4 @@
 | Kimi Code 失败 | 返回 exit code、stderr |
 | 飞书 API 失败 | 重试 3 次并记录日志 |
 | 执行超时 | 默认 10 分钟中断 |
+| 媒体下载失败 | 记录日志，继续发送文字 |
