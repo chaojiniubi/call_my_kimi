@@ -104,6 +104,65 @@ class FeishuAdapter(PlatformAdapter):
             return False
         return Path(file_name).suffix.lower() in FeishuAdapter.VIDEO_EXTENSIONS
 
+    def _parse_post_content(
+        self,
+        content: dict,
+        sender: str,
+        message_id: str,
+    ) -> tuple[str, list[str]]:
+        """解析飞书 post（富文本）消息内容
+
+        post 消息格式：
+        {
+            "zh_cn": {
+                "title": "",
+                "content": [
+                    [{"tag": "text", "text": "..."}],
+                    [{"tag": "img", "image_key": "..."}],
+                    ...
+                ]
+            }
+        }
+
+        Returns:
+            (text, image_paths) 元组
+        """
+        text_parts: list[str] = []
+        image_paths: list[str] = []
+
+        post_data = content.get("zh_cn") or content.get("en_us") or content
+        if not isinstance(post_data, dict):
+            return "", []
+
+        # 提取标题
+        title = post_data.get("title", "")
+        if title:
+            text_parts.append(title)
+
+        # 解析 content 数组
+        content_blocks = post_data.get("content", [])
+        if not isinstance(content_blocks, list):
+            return "\n".join(text_parts), image_paths
+
+        for block in content_blocks:
+            if not isinstance(block, list):
+                continue
+            for element in block:
+                if not isinstance(element, dict):
+                    continue
+                tag = element.get("tag", "")
+                if tag == "text":
+                    text_parts.append(element.get("text", ""))
+                elif tag == "img":
+                    image_key = element.get("image_key", "")
+                    if image_key:
+                        local_path = self._download_media(sender, message_id, image_key, "image")
+                        if local_path:
+                            image_paths.append(str(local_path))
+                # 其他 tag（a、at 等）暂时忽略文字内容
+
+        return "\n".join(text_parts), image_paths
+
     @staticmethod
     def _sanitize_file_name(name: str) -> str:
         """清理文件名中不适合文件系统的字符"""
@@ -194,7 +253,13 @@ class FeishuAdapter(PlatformAdapter):
         """
         msg = event.event.message
         sender = event.event.sender.sender_id.open_id
-        logger.info(f"收到飞书消息: chat_type={msg.chat_type}, sender={sender}, type={msg.msg_type}")
+
+        # 过滤非消息类型的事件（如已读回执、用户进入会话等）
+        if not hasattr(msg, "message_type"):
+            logger.debug(f"收到非消息事件，忽略: sender={sender}")
+            return
+
+        logger.info(f"收到飞书消息: chat_type={msg.chat_type}, sender={sender}, type={msg.message_type}")
         if msg.chat_type != "p2p":
             return
         if sender not in self.whitelist:
@@ -210,20 +275,23 @@ class FeishuAdapter(PlatformAdapter):
         except json.JSONDecodeError:
             content = {}
 
-        if msg.msg_type == "text":
+        if msg.message_type == "text":
             text = content.get("text", "")
-        elif msg.msg_type == "image":
+        elif msg.message_type == "post":
+            # 飞书富文本消息：可能包含文字+图片混合
+            text, image_paths = self._parse_post_content(content, sender, msg.message_id)
+        elif msg.message_type == "image":
             image_key = content.get("image_key", "")
             local_path = self._download_media(sender, msg.message_id, image_key, "image")
             if local_path:
                 image_paths.append(str(local_path))
-        elif msg.msg_type == "media":
+        elif msg.message_type == "media":
             # 飞书 video 消息类型为 media
             file_key = content.get("file_key", "")
             local_path = self._download_media(sender, msg.message_id, file_key, "file")
             if local_path:
                 video_paths.append(str(local_path))
-        elif msg.msg_type == "file":
+        elif msg.message_type == "file":
             file_key = content.get("file_key", "")
             file_name = content.get("file_name", "")
             local_path = self._download_media(sender, msg.message_id, file_key, "file", file_name)
@@ -234,7 +302,7 @@ class FeishuAdapter(PlatformAdapter):
                     # 非视频文件暂时按图片路径传递，由 Kimi 自行判断是否可读
                     image_paths.append(str(local_path))
         else:
-            logger.warning(f"暂不支持的飞书消息类型: {msg.msg_type}")
+            logger.warning(f"暂不支持的飞书消息类型: {msg.message_type}")
             return
 
         incoming = IncomingMessage(

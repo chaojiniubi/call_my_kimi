@@ -5,11 +5,14 @@
 - base_url 为空字符串时传递 None
 """
 
+import pytest
+
 from src.llm.client import LLMClient
 from src.config import LLMConfig
 
 
-def test_ask(mocker):
+@pytest.mark.anyio
+async def test_ask(mocker):
     """ask 应调用 litellm.completion 并返回 choices[0].message.content"""
     cfg = LLMConfig(provider="openai", model="gpt-4o-mini", api_key="k", base_url="http://test")
     client = LLMClient(cfg)
@@ -17,11 +20,12 @@ def test_ask(mocker):
         "litellm.completion",
         return_value={"choices": [{"message": {"content": "simple"}}]},
     )
-    result = client.ask("hello")
+    result = await client.ask("hello")
     assert "simple" in result
 
 
-def test_ask_base_url_empty(mocker):
+@pytest.mark.anyio
+async def test_ask_base_url_empty(mocker):
     """base_url 为空字符串时应传递 None"""
     cfg = LLMConfig(provider="openai", model="gpt-4o-mini", api_key="k", base_url="")
     client = LLMClient(cfg)
@@ -29,6 +33,6 @@ def test_ask_base_url_empty(mocker):
         "litellm.completion",
         return_value={"choices": [{"message": {"content": "ok"}}]},
     )
-    client.ask("hi")
+    await client.ask("hi")
     _, kwargs = mock.call_args
     assert kwargs.get("base_url") is None

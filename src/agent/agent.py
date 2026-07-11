@@ -62,7 +62,7 @@ class Agent:
         # 3. ReAct 循环
         for iteration in range(self.max_iterations):
             logger.debug(f"Agent 迭代 {iteration + 1}/{self.max_iterations}")
-            message = self.llm.chat_with_tools(
+            message = await self.llm.chat_with_tools(
                 messages=self.memory.to_litellm_messages(),
                 tools=self.tools.get_schemas(),
             )
@@ -90,7 +90,7 @@ class Agent:
 
             # 如果这是最后一轮且还有 tool_calls，强制 LLM 总结回复
             if iteration == self.max_iterations - 1:
-                final_message = self.llm.chat_with_tools(
+                final_message = await self.llm.chat_with_tools(
                     messages=self.memory.to_litellm_messages(),
                     tools=self.tools.get_schemas(),
                     tool_choice="none",

@@ -42,6 +42,7 @@ class ExecutionResult(BaseModel):
     stderr: str
     exit_code: int
     diff: str = ""
+    session_id: str | None = None  # Kimi CLI 返回的 session ID（仅 prompt 模式有效）
 
 
 class OutgoingMessage(BaseModel):

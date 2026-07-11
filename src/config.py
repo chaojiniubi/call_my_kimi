@@ -69,6 +69,15 @@ class AgentConfig(BaseModel):
     kimi_mode: KimiModeConfig = KimiModeConfig()
 
 
+class ContextConfig(BaseModel):
+    """上下文管理配置"""
+
+    max_tokens: int = 128000
+    warning_threshold: float = 0.8
+    kimi_first_check: int = 10
+    kimi_repeat_check: int = 5
+
+
 class Settings(BaseModel):
     """全局配置模型"""
 
@@ -78,6 +87,7 @@ class Settings(BaseModel):
     tools: dict[str, ToolConfig]
     behavior: BehaviorConfig = BehaviorConfig()
     agent: AgentConfig = AgentConfig()
+    context: ContextConfig = ContextConfig()
 
 
 def load_config(path: Path) -> Settings:

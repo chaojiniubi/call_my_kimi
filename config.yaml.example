@@ -45,3 +45,10 @@ agent:
       - "结束"
       - "关闭"
     timeout_seconds: 1800
+
+# 上下文管理配置
+context:
+  max_tokens: 128000        # 上下文窗口大小（tokens）
+  warning_threshold: 0.8      # 预警阈值（0.0-1.0）
+  kimi_first_check: 10       # Kimi 模式首次检查交互数
+  kimi_repeat_check: 5        # Kimi 模式后续检查间隔

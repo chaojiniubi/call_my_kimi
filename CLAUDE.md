@@ -47,10 +47,12 @@
 - `docs/superpowers/plans/2026-06-21-call-my-kimi.md` — 初版实现计划
 - [Kimi 直连模式设计](docs/superpowers/specs/2026-06-23-kimi-direct-mode-design.md) — Agent 识别意图后进入挂机，消息直接转发 Kimi Code CLI
 
-### 运行时技能
+### 运行时技能与踩坑记录
 
 - [kimi-code skill](skills/kimi-code.md) — 项目运行时调用 Kimi Code CLI 的参考指南，按需读取
 - [os-commands skill](skills/os-commands.md) — 项目运行时调用 OS 级文件/命令工具的参考指南，按需读取
+- [飞书 SDK 注意事项](docs/development/feishu-sdk-notes.md) — 与飞书 SDK 交互时的踩坑记录与开发规范，**必读**
+- [上下文管理功能](docs/design/context-management.md) — 上下文监控、预警、压缩功能说明
 
 ### 配置
 

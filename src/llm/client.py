@@ -3,6 +3,7 @@
 基于 LiteLLM 提供统一的 LLM 调用接口。
 """
 
+import asyncio
 from typing import Any
 
 import litellm
@@ -25,10 +26,11 @@ class LLMClient:
         return {
             "api_key": self.cfg.api_key,
             "base_url": self.cfg.base_url or None,
+            "timeout": 10,
         }
 
-    def ask(self, prompt: str) -> str:
-        """发送单轮用户消息并返回模型回复内容"""
+    def _ask_sync(self, prompt: str) -> str:
+        """同步：发送单轮用户消息并返回模型回复内容"""
         resp = litellm.completion(
             model=self._build_model(),
             messages=[{"role": "user", "content": prompt}],
@@ -36,8 +38,8 @@ class LLMClient:
         )
         return resp["choices"][0]["message"]["content"]
 
-    def chat(self, messages: list[dict[str, Any]]) -> dict[str, Any]:
-        """多轮对话调用，返回完整 message 对象"""
+    def _chat_sync(self, messages: list[dict[str, Any]]) -> dict[str, Any]:
+        """同步：多轮对话调用，返回完整 message 对象"""
         resp = litellm.completion(
             model=self._build_model(),
             messages=messages,
@@ -45,13 +47,13 @@ class LLMClient:
         )
         return resp["choices"][0]["message"]
 
-    def chat_with_tools(
+    def _chat_with_tools_sync(
         self,
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]],
         tool_choice: str | dict[str, Any] = "auto",
     ) -> dict[str, Any]:
-        """带工具调用的多轮对话，返回完整 message 对象"""
+        """同步：带工具调用的多轮对话，返回完整 message 对象"""
         resp = litellm.completion(
             model=self._build_model(),
             messages=messages,
@@ -60,3 +62,23 @@ class LLMClient:
             **self._base_kwargs(),
         )
         return resp["choices"][0]["message"]
+
+    async def ask(self, prompt: str) -> str:
+        """异步：发送单轮用户消息并返回模型回复内容"""
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(None, self._ask_sync, prompt)
+
+    async def chat(self, messages: list[dict[str, Any]]) -> dict[str, Any]:
+        """异步：多轮对话调用，返回完整 message 对象"""
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(None, self._chat_sync, messages)
+
+    async def chat_with_tools(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        tool_choice: str | dict[str, Any] = "auto",
+    ) -> dict[str, Any]:
+        """异步：带工具调用的多轮对话，返回完整 message 对象"""
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(None, self._chat_with_tools_sync, messages, tools, tool_choice)
