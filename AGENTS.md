@@ -42,6 +42,7 @@
 - [设计总览](docs/design/overview.md) — 需求摘要、核心能力、安全设计、扩展性
 - [架构设计](docs/design/architecture.md) — 组件职责、数据流、执行策略、错误处理
 - [Kimi 直连模式功能说明](docs/design/kimi-direct-mode.md) — 数字序号选择、图片/视频支持、临时文件清理
+- [Kimi 直连模式会话管理](docs/design/kimi-session-management.md) — 新建/切换/恢复 Kimi 会话，历史会话持久化
 
 ### 开发
 
@@ -58,7 +59,7 @@
 - [kimi-code skill](skills/kimi-code.md) — 项目运行时调用 Kimi Code CLI 的参考指南，按需读取
 - [os-commands skill](skills/os-commands.md) — 项目运行时调用 OS 级文件/命令工具的参考指南，按需读取
 - [飞书 SDK 注意事项](docs/development/feishu-sdk-notes.md) — 与飞书 SDK 交互时的踩坑记录与开发规范，**必读**
-- [上下文管理功能](docs/design/context-management.md) — 上下文监控、预警、压缩功能说明
+- [上下文管理功能](docs/design/context-management.md) — 上下文监控、预警、压缩功能说明（含 2026-07-12 预警流程优化）
 
 ### 配置
 
