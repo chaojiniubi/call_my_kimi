@@ -48,6 +48,16 @@ class AgentOrchestrator:
     每个用户拥有独立的 Agent 实例，隔离对话记忆和确认状态。
     """
 
+    # 直连 Kimi 意图关键词（不区分大小写、忽略空格）
+    DIRECT_KIMI_KEYWORDS = {
+        "直连kimi", "直连 kimi",
+        "进入kimi", "进入 kimi", "进入kimi模式", "进入 kimi 模式",
+        "用kimi", "用 kimi", "使用kimi", "使用 kimi",
+        "让kimi", "让 kimi",
+        "kimi直连", "kimi 直连", "kimi模式", "kimi 模式",
+        "启动kimi", "启动 kimi", "打开kimi", "打开 kimi",
+    }
+
     def __init__(
         self,
         cfg: Settings,
@@ -193,7 +203,18 @@ class AgentOrchestrator:
                 text=self._build_kimi_enter_message(project),
             )
 
-        # 3. 其他所有情况交给 Agent
+        # 3. 用户想直连 Kimi（绕过 Agent，避免 Agent 自己概括项目列表）
+        if self._is_direct_kimi_request(text):
+            project = self._extract_project_from_text(text)
+            if project:
+                self._enter_kimi_mode(user_id, project)
+                return OutgoingMessage(
+                    user_id=user_id,
+                    text=self._build_kimi_enter_message(project),
+                )
+            return self._ask_kimi_project(user_id)
+
+        # 4. 其他所有情况交给 Agent
         agent, monitor = self._get_or_create_agent(user_id)
 
         # 检查上下文使用情况，仅在预警时附加提示
@@ -250,6 +271,42 @@ class AgentOrchestrator:
         except Exception as exc:
             logger.warning("进入意图识别异常: {}", exc)
             return False
+
+    @classmethod
+    def _is_direct_kimi_request(cls, text: str) -> bool:
+        """通过关键词判断用户是否想进入 Kimi 直连模式
+
+        这是 Orchestrator 层面的快速拦截，不依赖 LLM，避免 Agent
+        自己生成不完整的项目列表示例。
+        """
+        normalized = text.lower().replace(" ", "").replace("code", "")
+        for kw in cls.DIRECT_KIMI_KEYWORDS:
+            if kw.lower().replace(" ", "").replace("code", "") in normalized:
+                return True
+        return False
+
+    def _extract_project_from_text(self, text: str) -> str | None:
+        """从用户文本中提取 workspace 下的项目名
+
+        如果文本中明确包含某个项目目录名，则返回该项目名；
+        否则返回 None，需要让用户从完整列表中选择。
+        """
+        workspace = Path(self.cfg.security.workspace)
+        if not workspace.exists():
+            return None
+        try:
+            projects = sorted(
+                [p.name for p in workspace.iterdir() if p.is_dir() and not p.name.startswith(".")]
+            )
+        except Exception as exc:
+            logger.warning("列出 workspace 项目失败: {}", exc)
+            return None
+
+        normalized = text.lower().replace(" ", "")
+        for project in projects:
+            if project.lower().replace(" ", "") in normalized:
+                return project
+        return None
 
     def _ask_kimi_project(self, user_id: str) -> OutgoingMessage:
         """询问用户要操作的项目，并列出 workspace 下的目录"""

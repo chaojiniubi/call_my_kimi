@@ -113,7 +113,7 @@ async def test_kimi_mode_ambiguous_exit_requires_confirmation(orch):
 
 @pytest.mark.anyio
 async def test_enter_kimi_mode_prompts_help_command(orch):
-    """进入 Kimi 模式时提示使用 kimi指令"""
+    """进入 Kimi 模式时提示使用 kimi指令（Agent 已设置 pending）"""
     mock_agent = MagicMock()
     mock_agent.run = AsyncMock(return_value=MagicMock(text="准备进入"))
     mock_monitor = MagicMock()
@@ -121,9 +121,35 @@ async def test_enter_kimi_mode_prompts_help_command(orch):
     orch._get_or_create_agent = MagicMock(return_value=(mock_agent, mock_monitor))
 
     orch.state.set_pending_kimi_enter("u1", "proj")
-    out = await orch.handle(IncomingMessage(user_id="u1", text="我要用 kimi"))
+    out = await orch.handle(IncomingMessage(user_id="u1", text="ok"))
     assert "已进入 Kimi 直连模式" in out.text
     assert "kimi指令" in out.text
+
+
+@pytest.mark.anyio
+async def test_direct_kimi_request_with_project_bypasses_agent(orch, tmp_path):
+    """直连 Kimi 且文本中包含项目名时，绕过 Agent 直接进入"""
+    orch.cfg.security.workspace = str(tmp_path)
+    (tmp_path / "AgentGuard").mkdir()
+
+    out = await orch.handle(IncomingMessage(user_id="u1", text="直连kimi AgentGuard"))
+    assert "已进入 Kimi 直连模式" in out.text
+    assert "AgentGuard" in out.text
+    assert orch._is_kimi_mode("u1")
+
+
+@pytest.mark.anyio
+async def test_direct_kimi_request_without_project_lists_all(orch, tmp_path):
+    """直连 Kimi 但未指定项目时，Orchestrator 直接列出完整项目列表"""
+    orch.cfg.security.workspace = str(tmp_path)
+    (tmp_path / "proj1").mkdir()
+    (tmp_path / "proj2").mkdir()
+
+    out = await orch.handle(IncomingMessage(user_id="u1", text="直连kimi"))
+    assert "workspace 下全部可选项目如下" in out.text
+    assert "1. proj1" in out.text
+    assert "2. proj2" in out.text
+    assert "u1" in orch._kimi_pending_project
 
 
 @pytest.mark.anyio
