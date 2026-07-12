@@ -126,8 +126,11 @@ class AgentOrchestrator:
             "   - 用户要求清空记忆时，调用 context_clear 工具（危险操作，需确认）。\n"
             "   - 如果上下文使用率超过 80%，主动提醒用户并建议压缩。\n"
             "10. Kimi 直连模式：\n"
-            "   - 当用户想要直接与 Kimi Code CLI 交互（如'我要直接跟 kimi 说'）时，"
-            "     调用 enter_kimi_mode 工具，传入项目名。\n"
+            "   - 当用户想要直接与 Kimi Code CLI 交互（如'直连kimi'、'我要直接跟 kimi 说'）时，"
+            "     调用 enter_kimi_mode 工具。\n"
+            "   - 如果用户已明确指定项目名，传入 project 参数；"
+            "     如果用户没有指定项目名，必须调用 enter_kimi_mode 工具且不传入 project 参数，"
+            "     由系统列出完整项目列表，禁止自行列举项目或使用'或其他你感兴趣的项目'等模糊表述。\n"
             "   - 进入后用户消息将直接转发给 Kimi Code CLI，你不再参与决策。\n"
             "   - 进入后用户可发送'kimi指令'查看所有可用操作。\n"
             "   - 用户回复'退出kimi code'时退出该模式。"
@@ -161,9 +164,11 @@ class AgentOrchestrator:
     async def handle(self, msg: IncomingMessage) -> OutgoingMessage:
         """处理用户消息
 
-        所有判断交给 Agent，Orchestrator 只负责：
+        Orchestrator 负责：
         1. 已处于 Kimi 模式 → 直接转发
-        2. 其他所有情况 → 交给 Agent 处理
+        2. 正在等待选择要直连的项目 → 解析选择并进入
+        3. Agent 要求选择项目 → 列出完整项目列表
+        4. 其他所有情况 → 交给 Agent 处理
         """
         user_id = msg.user_id
         text = msg.text.strip()
@@ -178,31 +183,39 @@ class AgentOrchestrator:
         if self._is_kimi_mode(user_id):
             return await self._handle_kimi_mode(user_id, msg)
 
-        # 2. 其他所有情况交给 Agent
+        # 2. 正在等待用户选择要直连的项目
+        if user_id in self._kimi_pending_project:
+            project = self._resolve_project_choice(user_id, text)
+            self._kimi_pending_project.discard(user_id)
+            self._enter_kimi_mode(user_id, project)
+            return OutgoingMessage(
+                user_id=user_id,
+                text=self._build_kimi_enter_message(project),
+            )
+
+        # 3. 其他所有情况交给 Agent
         agent, monitor = self._get_or_create_agent(user_id)
-        
+
         # 检查上下文使用情况，仅在预警时附加提示
         context_status = monitor.check_agent(agent.memory)
         warning_msg = ""
         if context_status.warning_triggered:
             warning_msg = monitor.get_agent_warning(context_status) + "\n\n"
-        
+
         try:
             result = await agent.run(text, user_id)
+
+            # Agent 调用 enter_kimi_mode 但没指定项目，需要列出完整项目列表
+            if "__NEED_PROJECT_CHOICE__" in result.text:
+                return self._ask_kimi_project(user_id)
+
             # 检查 Agent 是否调用了 enter_kimi_mode 工具
             pending_project = self.state.get_pending_kimi_enter(user_id)
             if pending_project:
                 self._enter_kimi_mode(user_id, pending_project)
                 return OutgoingMessage(
                     user_id=user_id,
-                    text=(
-                        f"[系统] 已进入 Kimi 直连模式，项目：{pending_project}。\n"
-                        f"服务会调用 kimi 命令转发你的消息。\n"
-                        f"发送「kimi指令」查看当前支持的功能。\n"
-                        f"默认继续该项目上一个会话；发送「新建会话」可新建；\n"
-                        f"发送「切换会话」可查看/切换历史会话；\n"
-                        f"回复「退出kimi code」可退出。"
-                    ),
+                    text=self._build_kimi_enter_message(pending_project),
                 )
             return OutgoingMessage(user_id=user_id, text=warning_msg + result.text)
         except Exception as exc:
@@ -257,7 +270,7 @@ class AgentOrchestrator:
             projects_text = "（暂时无法列出项目，请直接输入项目名）"
         return OutgoingMessage(
             user_id=user_id,
-            text=f"请选择你要操作的 workspace 项目，回复序号（如 1）或项目名即可：\n{projects_text}",
+            text=f"workspace 下全部可选项目如下，请回复序号（如 1）或项目名：\n{projects_text}",
         )
 
     def _resolve_project_choice(self, user_id: str, text: str) -> str:
@@ -309,6 +322,17 @@ class AgentOrchestrator:
         """
         project_path = str(Path(self.cfg.security.workspace) / project)
         self.state.set_kimi_session(user_id, project, project_path, session_id=None)
+
+    def _build_kimi_enter_message(self, project: str) -> str:
+        """构建进入 Kimi 直连模式的提示文本"""
+        return (
+            f"[系统] 已进入 Kimi 直连模式，项目：{project}。\n"
+            f"服务会调用 kimi 命令转发你的消息。\n"
+            f"发送「kimi指令」查看当前支持的功能。\n"
+            f"默认继续该项目上一个会话；发送「新建会话」可新建；\n"
+            f"发送「切换会话」可查看/切换历史会话；\n"
+            f"回复「退出kimi code」可退出。"
+        )
 
     def _exit_kimi_mode(self, user_id: str) -> None:
         """退出 Kimi 直连模式"""

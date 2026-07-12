@@ -127,6 +127,50 @@ async def test_enter_kimi_mode_prompts_help_command(orch):
 
 
 @pytest.mark.anyio
+async def test_enter_kimi_mode_without_project_asks_full_list(orch):
+    """未指定项目时，Agent 要求选择项目，Orchestrator 列出完整项目列表"""
+    mock_agent = MagicMock()
+    mock_agent.run = AsyncMock(return_value=MagicMock(text="__NEED_PROJECT_CHOICE__"))
+    mock_monitor = MagicMock()
+    mock_monitor.check_agent.return_value = MagicMock(warning_triggered=False)
+    orch._get_or_create_agent = MagicMock(return_value=(mock_agent, mock_monitor))
+
+    orch._ask_kimi_project = MagicMock(return_value=OutgoingMessage(
+        user_id="u1", text="完整项目列表：\n1. proj1\n2. proj2"
+    ))
+
+    out = await orch.handle(IncomingMessage(user_id="u1", text="直连kimi"))
+    orch._ask_kimi_project.assert_called_once_with("u1")
+    assert "完整项目列表" in out.text
+    assert "proj1" in out.text
+    assert "proj2" in out.text
+
+
+@pytest.mark.anyio
+async def test_pending_project_choice_resolves_by_number(orch):
+    """用户回复项目序号后进入 Kimi 模式"""
+    orch._kimi_pending_project.add("u1")
+    orch._kimi_project_choices["u1"] = ["proj1", "proj2"]
+
+    out = await orch.handle(IncomingMessage(user_id="u1", text="1"))
+    assert "已进入 Kimi 直连模式" in out.text
+    assert "proj1" in out.text
+    assert orch._is_kimi_mode("u1")
+
+
+@pytest.mark.anyio
+async def test_pending_project_choice_resolves_by_name(orch):
+    """用户回复项目名后进入 Kimi 模式"""
+    orch._kimi_pending_project.add("u1")
+    orch._kimi_project_choices["u1"] = ["proj1", "proj2"]
+
+    out = await orch.handle(IncomingMessage(user_id="u1", text="proj2"))
+    assert "已进入 Kimi 直连模式" in out.text
+    assert "proj2" in out.text
+    assert orch._is_kimi_mode("u1")
+
+
+@pytest.mark.anyio
 async def test_kimi_mode_help_command(orch):
     """Kimi 模式下发送 kimi指令 返回帮助文本"""
     orch._enter_kimi_mode("u1", "proj")
