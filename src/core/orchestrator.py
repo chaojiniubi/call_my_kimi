@@ -206,7 +206,8 @@ class AgentOrchestrator:
             result = await agent.run(text, user_id)
 
             # Agent 调用 enter_kimi_mode 但没指定项目，需要列出完整项目列表
-            if "__NEED_PROJECT_CHOICE__" in result.text:
+            # 通过检查 memory 中的 tool result 判断，不依赖 LLM 是否原样返回标记
+            if self._agent_asked_for_kimi_project_choice(agent):
                 return self._ask_kimi_project(user_id)
 
             # 检查 Agent 是否调用了 enter_kimi_mode 工具
@@ -333,6 +334,24 @@ class AgentOrchestrator:
             f"发送「切换会话」可查看/切换历史会话；\n"
             f"回复「退出kimi code」可退出。"
         )
+
+    @staticmethod
+    def _agent_asked_for_kimi_project_choice(agent: Agent) -> bool:
+        """检查 Agent 最近一次工具调用是否是 enter_kimi_mode 且未指定项目
+
+        由于 LLM 可能不会原样返回工具结果中的内部标记，
+        因此直接从 agent.memory 中读取 tool result 判断。
+        """
+        for msg in reversed(agent.memory.messages):
+            if msg.role == "tool":
+                return (
+                    msg.name == "enter_kimi_mode"
+                    and "__NEED_PROJECT_CHOICE__" in (msg.content or "")
+                )
+            if msg.role == "user":
+                # 只检查当前这轮用户消息之后的 tool result
+                break
+        return False
 
     def _exit_kimi_mode(self, user_id: str) -> None:
         """退出 Kimi 直连模式"""

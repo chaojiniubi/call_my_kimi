@@ -129,8 +129,25 @@ async def test_enter_kimi_mode_prompts_help_command(orch):
 @pytest.mark.anyio
 async def test_enter_kimi_mode_without_project_asks_full_list(orch):
     """未指定项目时，Agent 要求选择项目，Orchestrator 列出完整项目列表"""
+    from src.agent.memory import ConversationMemory
+
+    # 构造 Agent memory：用户要求直连，Agent 调用 enter_kimi_mode 但未传 project
+    memory = ConversationMemory()
+    memory.add_user("直连kimi")
+    memory.add_assistant(
+        "",
+        tool_calls=[
+            {
+                "id": "t1",
+                "function": {"name": "enter_kimi_mode", "arguments": "{}"},
+            }
+        ],
+    )
+    memory.add_tool_result("t1", "enter_kimi_mode", "__NEED_PROJECT_CHOICE__")
+
     mock_agent = MagicMock()
-    mock_agent.run = AsyncMock(return_value=MagicMock(text="__NEED_PROJECT_CHOICE__"))
+    mock_agent.run = AsyncMock(return_value=MagicMock(text="系统列出了..."))
+    mock_agent.memory = memory
     mock_monitor = MagicMock()
     mock_monitor.check_agent.return_value = MagicMock(warning_triggered=False)
     orch._get_or_create_agent = MagicMock(return_value=(mock_agent, mock_monitor))
