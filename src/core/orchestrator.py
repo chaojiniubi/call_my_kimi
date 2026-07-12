@@ -9,13 +9,14 @@ from typing import Any
 from loguru import logger
 
 from src.adapters.base import CodeAssistantAdapter, PlatformAdapter
-from src.adapters.kimi_code import KimiCodeAdapter
+from src.adapters.kimi_code import KimiCodeAdapter, KimiModeFlags
 from src.agent import Agent, ConversationMemory, ToolRegistry, UserConfirmation
 from src.agent.context_manager import ContextManager
 from src.config import Settings
 from src.core.executor import Executor
 from src.core.git import GitOperator
-from src.core.state import StateManager
+from src.core.kimi_commands import KimiCommandAction, KimiCommandHandler
+from src.core.state import KimiSession, StateManager
 from src.llm.client import LLMClient
 from src.models.message import IncomingMessage, OutgoingMessage
 from src.utils.security import is_safe_path
@@ -61,6 +62,7 @@ class AgentOrchestrator:
         self.ai = ai or KimiCodeAdapter(cfg.tools["kimi_code"].command)
         self.executor = Executor(cfg, self.ai, self.git)
         self.registry = self._build_registry()
+        self.kimi_cmd = KimiCommandHandler(self.state)
         self._agents: dict[str, Agent] = {}
         self._monitors: dict[str, ContextManager] = {}
         self._kimi_pending_project: set[str] = set()
@@ -127,6 +129,7 @@ class AgentOrchestrator:
             "   - 当用户想要直接与 Kimi Code CLI 交互（如'我要直接跟 kimi 说'）时，"
             "     调用 enter_kimi_mode 工具，传入项目名。\n"
             "   - 进入后用户消息将直接转发给 Kimi Code CLI，你不再参与决策。\n"
+            "   - 进入后用户可发送'kimi指令'查看所有可用操作。\n"
             "   - 用户回复'退出kimi code'时退出该模式。"
         )
 
@@ -195,6 +198,7 @@ class AgentOrchestrator:
                     text=(
                         f"[系统] 已进入 Kimi 直连模式，项目：{pending_project}。\n"
                         f"服务会调用 kimi 命令转发你的消息。\n"
+                        f"发送「kimi指令」查看当前支持的功能。\n"
                         f"默认继续该项目上一个会话；发送「新建会话」可新建；\n"
                         f"发送「切换会话」可查看/切换历史会话；\n"
                         f"回复「退出kimi code」可退出。"
@@ -360,52 +364,56 @@ class AgentOrchestrator:
         if user_id in self._kimi_pending_session_switch:
             return await self._handle_session_switch_choice(user_id, text)
 
-        # 1. 退出意图
-        force, immediate = self._detect_exit_intent(text)
-        if force and immediate:
+        # 1. 统一 Kimi 指令解析（关键词匹配，不调用 LLM）
+        pending_exit = user_id in self._kimi_pending_exit
+        cmd_result = self.kimi_cmd.handle(user_id, text, pending_exit=pending_exit)
+
+        # 帮助 / 模式切换等可直接本地回复的指令
+        if cmd_result.action == KimiCommandAction.NONE and cmd_result.message:
+            return OutgoingMessage(user_id=user_id, text=cmd_result.message)
+        if cmd_result.action == KimiCommandAction.HELP:
+            return OutgoingMessage(user_id=user_id, text=cmd_result.message)
+
+        # 强制退出（无需确认）
+        if cmd_result.action == KimiCommandAction.FORCE_EXIT:
             self._exit_kimi_mode(user_id)
             return OutgoingMessage(
                 user_id=user_id,
                 text="已退出 Kimi 直连模式，主 Agent 接管。",
             )
-        if force:
-            self._kimi_pending_exit.add(user_id)
-            return OutgoingMessage(
-                user_id=user_id,
-                text="当前正在 Kimi 直连模式，回复「确认」退出，回复「取消」继续。",
-            )
-        if user_id in self._kimi_pending_exit:
-            return self._handle_exit_confirmation(user_id, text)
 
-        # 2. 新建会话
-        if self._detect_new_session_intent(text):
-            return await self._handle_new_session(user_id, session)
-
-        # 3. 切换/查看历史会话
-        if self._detect_switch_session_intent(text):
-            return self._ask_session_switch(user_id, session)
-
-        # 4. 普通消息：转发给当前 Kimi 会话
-        return await self._forward_to_kimi(user_id, session, msg)
-
-    def _handle_exit_confirmation(self, user_id: str, text: str) -> OutgoingMessage:
-        """处理退出确认"""
-        if self.confirmation.is_approval(text):
+        # 退出确认
+        if cmd_result.action == KimiCommandAction.EXIT_CONFIRM:
             self._exit_kimi_mode(user_id)
             return OutgoingMessage(
                 user_id=user_id,
                 text="已退出 Kimi 直连模式，主 Agent 接管。",
             )
-        if self.confirmation.is_denial(text):
+        if cmd_result.action == KimiCommandAction.EXIT_CANCEL:
             self._kimi_pending_exit.discard(user_id)
             return OutgoingMessage(
                 user_id=user_id,
                 text="继续 Kimi 直连模式。",
             )
-        return OutgoingMessage(
-            user_id=user_id,
-            text="请回复「确认」退出，或「取消」继续。",
-        )
+
+        # 模糊退出（需要确认）
+        if cmd_result.action == KimiCommandAction.EXIT:
+            self._kimi_pending_exit.add(user_id)
+            return OutgoingMessage(
+                user_id=user_id,
+                text="当前正在 Kimi 直连模式，回复「确认」退出，回复「取消」继续。",
+            )
+
+        # 新建会话
+        if cmd_result.action == KimiCommandAction.NEW_SESSION:
+            return await self._handle_new_session(user_id, session)
+
+        # 切换/查看历史会话
+        if cmd_result.action == KimiCommandAction.SWITCH_SESSION:
+            return self._ask_session_switch(user_id, session)
+
+        # 普通消息：转发给当前 Kimi 会话
+        return await self._forward_to_kimi(user_id, session, msg)
 
     async def _handle_new_session(self, user_id: str, session) -> OutgoingMessage:
         """处理新建会话请求：调用 kimi 命令新建会话"""
@@ -415,6 +423,7 @@ class AgentOrchestrator:
             "ok",
             session_id=None,
             use_continue=False,
+            session=session,
         )
         self._save_kimi_session_id(user_id, session, result, preview="")
         if result.exit_code != 0:
@@ -495,6 +504,7 @@ class AgentOrchestrator:
             "ok",
             session_id=target_sid,
             use_continue=False,
+            session=session,
         )
         self._save_kimi_session_id(user_id, session, result)
 
@@ -588,6 +598,7 @@ class AgentOrchestrator:
             prompt,
             session_id=session_id,
             use_continue=(session_id is None),
+            session=session,
         )
         self._save_kimi_session_id(user_id, session, result, preview=prompt)
 
@@ -602,19 +613,43 @@ class AgentOrchestrator:
         prompt: str,
         session_id: str | None,
         use_continue: bool,
+        session=None,
     ):
-        """调用 Kimi Code Adapter 执行 prompt"""
+        """调用 Kimi Code Adapter 执行 prompt
+
+        如果传入 session，会根据 session 上的模式标志自动追加
+        --yolo / --plan / --auto 并决定是否展示完整思考过程。
+        """
+        mode_flags = None
+        thinking_mode = False
+        if isinstance(session, KimiSession):
+            mode_flags = KimiModeFlags(
+                yolo=session.yolo_mode,
+                plan=session.plan_mode,
+                auto=session.auto_mode,
+            )
+            thinking_mode = session.thinking_mode
+
         logger.info(
-            "Kimi 调用: project_path={}, session_id={}, use_continue={}, prompt={!r}",
-            project_path, session_id, use_continue, prompt,
+            "Kimi 调用: project_path={}, session_id={}, use_continue={}, "
+            "plan={}, auto={}, thinking={}, prompt={!r}",
+            project_path, session_id, use_continue,
+            mode_flags.plan if mode_flags else False,
+            mode_flags.auto if mode_flags else False,
+            thinking_mode, prompt,
         )
         if isinstance(self.ai, KimiCodeAdapter):
             return await self.ai.execute_prompt(
                 project_path, prompt,
                 session_id=session_id,
                 use_continue=use_continue,
+                mode_flags=mode_flags,
+                thinking_mode=thinking_mode,
             )
-        return await self.ai.execute(project_path, prompt)
+        return await self.ai.execute(
+            project_path, prompt,
+            mode_flags=mode_flags,
+        )
 
     def _save_kimi_session_id(
         self, user_id: str, session, result, preview: str = ""
@@ -670,6 +705,7 @@ class AgentOrchestrator:
             check_prompt,
             session_id=session_id,
             use_continue=(session_id is None),
+            session=session,
         )
         if check_result.stdout and "[CONTEXT_WARNING]" in check_result.stdout:
             warning_text = self._extract_context_warning(check_result.stdout)
@@ -700,32 +736,6 @@ class AgentOrchestrator:
         )
 
     @staticmethod
-    def _detect_new_session_intent(text: str) -> bool:
-        """检测新建会话意图"""
-        patterns = [
-            "新建会话", "新会话", "开始新的会话", "新的会话",
-            "new session", "start new session",
-        ]
-        normalized = text.lower().replace(" ", "")
-        for p in patterns:
-            if p.lower().replace(" ", "") in normalized:
-                return True
-        return False
-
-    @staticmethod
-    def _detect_switch_session_intent(text: str) -> bool:
-        """检测切换/查看历史会话意图"""
-        patterns = [
-            "切换会话", "查看历史会话", "历史会话",
-            "切换", "换会话", "session history",
-        ]
-        normalized = text.lower().replace(" ", "")
-        for p in patterns:
-            if p.lower().replace(" ", "") in normalized:
-                return True
-        return False
-
-    @staticmethod
     def _detect_cancel_switch_intent(text: str) -> bool:
         """检测取消切换意图"""
         patterns = ["取消", "不切换", "暂不", "先不", "no", "n"]
@@ -741,18 +751,3 @@ class AgentOrchestrator:
                 return line.replace("[CONTEXT_WARNING]", "").strip()
         return "上下文使用率较高，建议压缩。"
 
-    def _detect_exit_intent(self, text: str) -> tuple[bool, bool]:
-        """检测退出意图
-
-        Returns:
-            (是否命中退出, 是否立即退出)
-        """
-        normalized = text.lower().replace(" ", "")
-        cfg = self.cfg.agent.kimi_mode
-        for phrase in cfg.force_exit_phrases:
-            if normalized == phrase.lower().replace(" ", ""):
-                return True, True
-        for phrase in cfg.ambiguous_exit_phrases:
-            if normalized == phrase.lower().replace(" ", ""):
-                return True, False
-        return False, False

@@ -91,8 +91,79 @@ async def test_agent_error_handled(orch):
 
 @pytest.mark.anyio
 async def test_kimi_mode_exit(orch):
-    """Kimi 模式退出"""
+    """Kimi 模式强制退出"""
     orch._enter_kimi_mode("u1", "proj")
     out = await orch.handle(IncomingMessage(user_id="u1", text="退出kimi code"))
     assert "已退出" in out.text
     assert not orch._is_kimi_mode("u1")
+
+
+@pytest.mark.anyio
+async def test_kimi_mode_ambiguous_exit_requires_confirmation(orch):
+    """Kimi 模式模糊退出需要确认"""
+    orch._enter_kimi_mode("u1", "proj")
+    out = await orch.handle(IncomingMessage(user_id="u1", text="退出"))
+    assert "回复「确认」退出" in out.text
+    assert orch._is_kimi_mode("u1")
+
+    out = await orch.handle(IncomingMessage(user_id="u1", text="确认"))
+    assert "已退出" in out.text
+    assert not orch._is_kimi_mode("u1")
+
+
+@pytest.mark.anyio
+async def test_enter_kimi_mode_prompts_help_command(orch):
+    """进入 Kimi 模式时提示使用 kimi指令"""
+    mock_agent = MagicMock()
+    mock_agent.run = AsyncMock(return_value=MagicMock(text="准备进入"))
+    mock_monitor = MagicMock()
+    mock_monitor.check_agent.return_value = MagicMock(warning_triggered=False)
+    orch._get_or_create_agent = MagicMock(return_value=(mock_agent, mock_monitor))
+
+    orch.state.set_pending_kimi_enter("u1", "proj")
+    out = await orch.handle(IncomingMessage(user_id="u1", text="我要用 kimi"))
+    assert "已进入 Kimi 直连模式" in out.text
+    assert "kimi指令" in out.text
+
+
+@pytest.mark.anyio
+async def test_kimi_mode_help_command(orch):
+    """Kimi 模式下发送 kimi指令 返回帮助文本"""
+    orch._enter_kimi_mode("u1", "proj")
+    out = await orch.handle(IncomingMessage(user_id="u1", text="kimi指令"))
+    assert "kimi指令" in out.text
+    assert "新建会话" in out.text
+    assert "思考模式" in out.text
+    assert "计划模式" in out.text
+
+
+@pytest.mark.anyio
+async def test_kimi_mode_plan_toggle(orch):
+    """动态切换计划模式后会话标志生效"""
+    orch._enter_kimi_mode("u1", "proj")
+    out = await orch.handle(IncomingMessage(user_id="u1", text="开启计划模式"))
+    assert "计划模式：开启" in out.text
+
+    session = orch.state.get_kimi_session("u1")
+    assert session.plan_mode is True
+
+
+@pytest.mark.anyio
+async def test_kimi_mode_forward_uses_mode_flags(orch):
+    """转发普通消息时使用当前会话的模式标志"""
+    orch._enter_kimi_mode("u1", "proj")
+    session = orch.state.get_kimi_session("u1")
+    session.plan_mode = True
+    session.auto_mode = True
+
+    orch._execute_kimi_prompt = AsyncMock(
+        return_value=MagicMock(stdout="ok", stderr="", exit_code=0, session_id=None)
+    )
+
+    await orch.handle(IncomingMessage(user_id="u1", text="hello"))
+
+    call_kwargs = orch._execute_kimi_prompt.call_args.kwargs
+    assert call_kwargs["session"] is session
+    assert call_kwargs["session"].plan_mode is True
+    assert call_kwargs["session"].auto_mode is True
+    assert call_kwargs["session"].yolo_mode is True

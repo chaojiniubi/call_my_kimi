@@ -8,6 +8,11 @@
 import pytest
 
 from src.llm.client import LLMClient
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
 from src.config import LLMConfig
 
 
