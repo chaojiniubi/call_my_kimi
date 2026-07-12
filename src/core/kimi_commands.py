@@ -196,7 +196,7 @@ class KimiCommandHandler:
             "会话管理：\n"
             "  新建会话 — 开启一个全新的 Kimi 会话\n"
             "  切换会话 — 查看并切换到历史会话\n\n"
-            "模式开关（YOLO 默认开启）：\n"
+            "模式开关：\n"
             "  开启思考模式 / 关闭思考模式\n"
             "  开启计划模式 / 关闭计划模式\n"
             "  开启自动模式 / 关闭自动模式\n\n"
@@ -241,7 +241,6 @@ class KimiCommandHandler:
     def _build_status_line(session: "KimiSession") -> str:
         """构建当前模式状态行"""
         flags = [
-            "YOLO：开",  # 默认始终开启，暂不提供开关
             f"思考：{'开' if session.thinking_mode else '关'}",
             f"计划：{'开' if session.plan_mode else '关'}",
             f"自动：{'开' if session.auto_mode else '关'}",

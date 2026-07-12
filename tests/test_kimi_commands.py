@@ -35,7 +35,6 @@ class TestHelpCommand:
         assert "新建会话" in result.message
         assert "思考模式" in result.message
         assert "计划模式" in result.message
-        assert "YOLO" in result.message
 
     def test_kimi_help_returns_help(self, handler):
         result = handler.handle("u1", "kimi help")
@@ -91,9 +90,11 @@ class TestModeToggles:
         assert "自动模式：关闭" in result.message
         assert session.auto_mode is False
 
-    def test_toggle_status_includes_yolo(self, handler, session):
+    def test_toggle_status_shows_modes(self, handler, session):
         result = handler.handle("u1", "开启计划模式")
-        assert "YOLO：开" in result.message
+        assert "思考：关" in result.message
+        assert "计划：开" in result.message
+        assert "自动：关" in result.message
 
     def test_toggle_without_session_returns_message(self, handler):
         result = handler.handle("u1", "开启计划模式")

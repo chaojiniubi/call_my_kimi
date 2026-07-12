@@ -28,7 +28,7 @@ async def test_execute_success(adapter):
         result = await adapter.execute("/tmp/project", "fix bug")
 
     mock_exec.assert_called_once_with(
-        "kimi", "-p", "fix bug", "--yolo",
+        "kimi", "-p", "fix bug",
         cwd="/tmp/project",
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
@@ -61,14 +61,15 @@ async def test_execute_with_mode_flags(adapter):
     mock_proc.communicate.return_value = (b"", b"")
     mock_proc.returncode = 0
 
-    flags = KimiModeFlags(yolo=True, plan=True, auto=True)
+    flags = KimiModeFlags(plan=True, auto=True)
     with patch("asyncio.create_subprocess_exec", return_value=mock_proc) as mock_exec:
         await adapter.execute("/tmp/project", "task", mode_flags=flags)
 
     args = mock_exec.call_args[0]
-    assert "--yolo" in args
     assert "--plan" in args
     assert "--auto" in args
+    # -p prompt 模式不支持 --yolo
+    assert "--yolo" not in args
 
 
 @pytest.mark.asyncio
@@ -168,7 +169,7 @@ async def test_custom_command():
         await custom_adapter.execute("/tmp/project", "task")
 
     mock_exec.assert_called_once_with(
-        "/usr/local/bin/kimi", "-p", "task", "--yolo",
+        "/usr/local/bin/kimi", "-p", "task",
         cwd="/tmp/project",
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,

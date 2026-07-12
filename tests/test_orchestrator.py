@@ -166,4 +166,3 @@ async def test_kimi_mode_forward_uses_mode_flags(orch):
     assert call_kwargs["session"] is session
     assert call_kwargs["session"].plan_mode is True
     assert call_kwargs["session"].auto_mode is True
-    assert call_kwargs["session"].yolo_mode is True

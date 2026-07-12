@@ -22,7 +22,7 @@ class KimiModeFlags:
     - auto: --auto（完全自动，不再提问）
     """
 
-    yolo: bool = True
+    yolo: bool = False  # -p prompt 模式不支持 --yolo，仅用于交互式 TUI
     plan: bool = False
     auto: bool = False
 
@@ -107,8 +107,8 @@ class KimiCodeAdapter(CodeAssistantAdapter):
         elif use_continue:
             args = ["-C"] + args
 
-        if flags.yolo:
-            args.append("--yolo")
+        # 注意：--yolo 只能用于交互式 TUI，不能与 --prompt/-p 组合。
+        # 当前所有调用均为 -p 非交互模式，因此忽略 yolo 标志。
         if flags.plan:
             args.append("--plan")
         if flags.auto:
