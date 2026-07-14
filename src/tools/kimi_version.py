@@ -2,13 +2,20 @@
 
 from src.adapters.base import CodeAssistantAdapter
 from src.agent.tool import Tool, ToolParameter
+from src.i18n import load_catalog
+from src.i18n.catalog import PromptCatalog
 
 
 class KimiVersionTool(Tool):
     """查看 Kimi Code CLI 版本"""
 
-    def __init__(self, ai: CodeAssistantAdapter):
+    def __init__(
+        self,
+        ai: CodeAssistantAdapter,
+        catalog: PromptCatalog | None = None,
+    ):
         self.ai = ai
+        self.catalog = catalog or load_catalog("zh")
 
     @property
     def name(self) -> str:
@@ -16,7 +23,7 @@ class KimiVersionTool(Tool):
 
     @property
     def description(self) -> str:
-        return "查看本地 Kimi Code CLI 的版本号"
+        return self.catalog.get("tools.kimi_version.description")
 
     @property
     def parameters(self) -> list[ToolParameter]:
@@ -26,5 +33,11 @@ class KimiVersionTool(Tool):
         """执行版本查询"""
         result = await self.ai.version()
         if result.exit_code == 0:
-            return result.stdout.strip() or result.stderr.strip() or "无法获取版本信息"
-        return f"获取版本失败：{result.stderr.strip() or result.stdout.strip() or '未知错误'}"
+            version = result.stdout.strip() or result.stderr.strip()
+            if version:
+                return self.catalog.get("tools.kimi_version.result_prefix") + version
+            return self.catalog.get("tools.kimi_version.not_available", reason="")
+        return self.catalog.get(
+            "tools.kimi_version.not_available",
+            reason=result.stderr.strip() or result.stdout.strip() or self.catalog.get("orchestrator.unknown_error"),
+        )

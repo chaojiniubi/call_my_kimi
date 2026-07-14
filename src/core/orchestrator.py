@@ -13,6 +13,7 @@ from src.adapters.kimi_code import KimiCodeAdapter, KimiModeFlags
 from src.agent import Agent, ConversationMemory, ToolRegistry, UserConfirmation
 from src.agent.context_manager import ContextManager
 from src.config import Settings
+from src.i18n import load_catalog
 from src.core.executor import Executor
 from src.core.git import GitOperator
 from src.core.kimi_commands import KimiCommandAction, KimiCommandHandler
@@ -48,15 +49,6 @@ class AgentOrchestrator:
     每个用户拥有独立的 Agent 实例，隔离对话记忆和确认状态。
     """
 
-    # 直连 Kimi 意图关键词（不区分大小写、忽略空格）
-    DIRECT_KIMI_KEYWORDS = {
-        "直连kimi", "直连 kimi",
-        "进入kimi", "进入 kimi", "进入kimi模式", "进入 kimi 模式",
-        "用kimi", "用 kimi", "使用kimi", "使用 kimi",
-        "让kimi", "让 kimi",
-        "kimi直连", "kimi 直连", "kimi模式", "kimi 模式",
-        "启动kimi", "启动 kimi", "打开kimi", "打开 kimi",
-    }
 
     def __init__(
         self,
@@ -65,14 +57,14 @@ class AgentOrchestrator:
         ai: CodeAssistantAdapter | None = None,
     ):
         self.cfg = cfg
+        self.catalog = load_catalog(cfg.language)
         self.adapter = adapter
         self.llm = LLMClient(cfg.llm)
         self.state = StateManager()
         self.git = GitOperator()
         self.ai = ai or KimiCodeAdapter(cfg.tools["kimi_code"].command)
-        self.executor = Executor(cfg, self.ai, self.git)
-        self.registry = self._build_registry()
-        self.kimi_cmd = KimiCommandHandler(self.state)
+        self.executor = Executor(cfg, self.ai, self.git, self.catalog)
+        self.kimi_cmd = KimiCommandHandler(self.state, self.catalog)
         self._agents: dict[str, Agent] = {}
         self._monitors: dict[str, ContextManager] = {}
         self._kimi_pending_project: set[str] = set()
@@ -80,35 +72,33 @@ class AgentOrchestrator:
         self._kimi_pending_session_switch: set[str] = set()  # 等待用户选择切换目标 session
         self._kimi_session_switch_choices: dict[str, list[Any]] = {}  # user_id -> 切换候选会话条目列表
         self._kimi_project_choices: dict[str, list[str]] = {}
-        self.confirmation = UserConfirmation(
-            timeout_seconds=self.cfg.agent.confirmation_timeout
-        )
 
     def _build_registry(self, monitor: ContextManager | None = None, memory: ConversationMemory | None = None) -> ToolRegistry:
         """构建并注册所有工具"""
         registry = ToolRegistry()
         workspace = self.cfg.security.workspace
-        registry.register(KimiVersionTool(self.ai))
-        registry.register(ExecuteTaskTool(self.executor, self.state, workspace))
-        registry.register(GitPushTool(self.git, self.state, workspace))
-        registry.register(GitStatusTool(self.git, self.state, workspace))
-        registry.register(ListProjectsTool(workspace))
-        registry.register(HelpInfoTool())
-        registry.register(EnterKimiModeTool(self.state))
+        catalog = self.catalog
+        registry.register(KimiVersionTool(self.ai, catalog))
+        registry.register(ExecuteTaskTool(self.executor, self.state, workspace, catalog))
+        registry.register(GitPushTool(self.git, self.state, workspace, catalog))
+        registry.register(GitStatusTool(self.git, self.state, workspace, catalog))
+        registry.register(ListProjectsTool(workspace, catalog))
+        registry.register(HelpInfoTool(catalog))
+        registry.register(EnterKimiModeTool(self.state, workspace, catalog))
         # OS 级工具
-        registry.register(FileReadTool(workspace))
-        registry.register(FileWriteTool(workspace))
-        registry.register(FileDeleteTool(workspace))
-        registry.register(DirectoryCreateTool(workspace))
-        registry.register(DirectoryDeleteTool(workspace))
-        registry.register(ListDirectoryTool(workspace))
-        registry.register(GrepFilesTool(workspace))
-        registry.register(RunCommandTool(workspace))
+        registry.register(FileReadTool(workspace, catalog))
+        registry.register(FileWriteTool(workspace, catalog))
+        registry.register(FileDeleteTool(workspace, catalog))
+        registry.register(DirectoryCreateTool(workspace, catalog))
+        registry.register(DirectoryDeleteTool(workspace, catalog))
+        registry.register(ListDirectoryTool(workspace, catalog))
+        registry.register(GrepFilesTool(workspace, catalog))
+        registry.register(RunCommandTool(workspace, catalog))
         # 上下文管理工具（动态注册，需要 monitor 和 memory）
         if monitor and memory:
-            registry.register(ContextStatusTool(monitor, memory))
-            registry.register(ContextCompactTool(monitor, memory, self.llm))
-            registry.register(ContextClearTool(monitor, memory))
+            registry.register(ContextStatusTool(monitor, memory, catalog))
+            registry.register(ContextCompactTool(monitor, memory, self.llm, catalog))
+            registry.register(ContextClearTool(monitor, memory, catalog))
         return registry
 
     def _build_system_prompt(self) -> str:
@@ -116,48 +106,22 @@ class AgentOrchestrator:
         custom = self.cfg.agent.system_prompt.strip()
         if custom:
             return custom
-        return (
-            "你是 Call My Kimi，一个本地代码助手。你通过飞书私聊接收用户指令，"
-            "调用本地 Kimi Code CLI 修改 workspace 下的项目代码。\n"
-            "规则：\n"
-            "1. 根据用户意图选择合适工具，不要编造参数。\n"
-            "2. 执行代码修改前，确保项目存在；不确定时可先调用 list_projects。\n"
-            "3. git_push 是危险操作，系统会要求用户确认，你只需调用工具即可。\n"
-            "4. 回复简洁、自然，使用中文。\n"
-            "5. 如果用户请求不清晰，主动询问必要信息。\n"
-            "6. 未经用户明确要求，禁止创建新项目、新目录或新文件；"
-            "禁止擅自修改或删除任何文件。读操作和列目录不受此限。\n"
-            "7. 用户问候、询问能力、查看版本、列出项目等请求，"
-            "应分别调用 help_info、kimi_version、list_projects 等对应工具回答。\n"
-            "8. 一旦工具结果足以回答用户，立即停止调用工具，直接回复用户。\n"
-            "9. 上下文管理：\n"
-            "   - 用户询问上下文状态时，调用 context_status 工具查询。\n"
-            "   - 用户要求压缩上下文时，调用 context_compact 工具。\n"
-            "   - 用户要求清空记忆时，调用 context_clear 工具（危险操作，需确认）。\n"
-            "   - 如果上下文使用率超过 80%，主动提醒用户并建议压缩。\n"
-            "10. Kimi 直连模式：\n"
-            "   - 当用户想要直接与 Kimi Code CLI 交互（如'直连kimi'、'我要直接跟 kimi 说'）时，"
-            "     调用 enter_kimi_mode 工具。\n"
-            "   - 如果用户已明确指定项目名，传入 project 参数；"
-            "     如果用户没有指定项目名，必须调用 enter_kimi_mode 工具且不传入 project 参数，"
-            "     由系统列出完整项目列表，禁止自行列举项目或使用'或其他你感兴趣的项目'等模糊表述。\n"
-            "   - 进入后用户消息将直接转发给 Kimi Code CLI，你不再参与决策。\n"
-            "   - 进入后用户可发送'kimi指令'查看所有可用操作。\n"
-            "   - 用户回复'退出kimi code'时退出该模式。"
-        )
+        return self.catalog.get("system_prompt.default")
 
     def _get_or_create_agent(self, user_id: str) -> tuple[Agent, ContextManager]:
         """获取或创建用户的 Agent 实例和上下文监控器"""
         if user_id not in self._agents:
             memory = ConversationMemory(system_prompt=self._build_system_prompt())
             confirmation = UserConfirmation(
-                timeout_seconds=self.cfg.agent.confirmation_timeout
+                timeout_seconds=self.cfg.agent.confirmation_timeout,
+                catalog=self.catalog,
             )
             monitor = ContextManager(
                 max_tokens=self.cfg.context.max_tokens,
                 warning_threshold=self.cfg.context.warning_threshold,
                 kimi_first_check=self.cfg.context.kimi_first_check,
                 kimi_repeat_check=self.cfg.context.kimi_repeat_check,
+                catalog=self.catalog,
             )
             # 动态构建工具注册表，包含上下文管理工具
             registry = self._build_registry(monitor, memory)
@@ -167,6 +131,7 @@ class AgentOrchestrator:
                 memory=memory,
                 confirmation=confirmation,
                 max_iterations=self.cfg.agent.max_iterations,
+                catalog=self.catalog,
             )
             self._monitors[user_id] = monitor
         return self._agents[user_id], self._monitors[user_id]
@@ -243,23 +208,12 @@ class AgentOrchestrator:
         except Exception as exc:
             return OutgoingMessage(
                 user_id=user_id,
-                text=f"{warning_msg}Agent 处理失败：{exc}",
+                text=f"{warning_msg}{self.catalog.get('orchestrator.agent_failed', exc=exc)}",
             )
 
     async def _detect_enter_intent(self, text: str) -> bool:
         """用 LLM 判断用户是否想进入 Kimi 直连模式"""
-        prompt = (
-            "判断用户是否想要直接进入 Kimi Code 直连模式，"
-            "即绕过主 Agent，把后续消息直接发给 Kimi Code CLI 执行代码修改。\n"
-            "仅回答 true 或 false，不要解释。\n"
-            "示例：\n"
-            "- 我要直接跟 kimi 说 → true\n"
-            "- 让 kimi 起来干活 → true\n"
-            "- 我要用 kimi code 直接改代码 → true\n"
-            "- 帮我改一下 call_my_kimi → false\n"
-            "- 你好 → false\n"
-            f"用户消息：{text}"
-        )
+        prompt = self.catalog.get("orchestrator.detect_kimi_intent_prompt", user_input=text)
         try:
             raw = (await self.llm.ask(prompt)).strip()
             logger.debug("进入意图识别: text={}, raw={!r}", text, raw)
@@ -272,15 +226,15 @@ class AgentOrchestrator:
             logger.warning("进入意图识别异常: {}", exc)
             return False
 
-    @classmethod
-    def _is_direct_kimi_request(cls, text: str) -> bool:
+    def _is_direct_kimi_request(self, text: str) -> bool:
         """通过关键词判断用户是否想进入 Kimi 直连模式
 
         这是 Orchestrator 层面的快速拦截，不依赖 LLM，避免 Agent
         自己生成不完整的项目列表示例。
         """
+        keywords = self.catalog.get_list("commands.kimi.direct_keywords")
         normalized = text.lower().replace(" ", "").replace("code", "")
-        for kw in cls.DIRECT_KIMI_KEYWORDS:
+        for kw in keywords:
             if kw.lower().replace(" ", "").replace("code", "") in normalized:
                 return True
         return False
@@ -322,13 +276,16 @@ class AgentOrchestrator:
                     f"{idx}. {name}" for idx, name in enumerate(projects, start=1)
                 )
             else:
-                projects_text = "（workspace 下暂无项目目录）"
+                projects_text = self.catalog.get("orchestrator.empty_workspace")
         except Exception as exc:
             logger.warning("列出 workspace 项目失败: {}", exc)
-            projects_text = "（暂时无法列出项目，请直接输入项目名）"
+            projects_text = self.catalog.get("orchestrator.project_choice_unavailable")
         return OutgoingMessage(
             user_id=user_id,
-            text=f"workspace 下全部可选项目如下，请回复序号（如 1）或项目名：\n{projects_text}",
+            text=self.catalog.get(
+                "orchestrator.project_choice_prompt",
+                projects=projects_text,
+            ),
         )
 
     def _resolve_project_choice(self, user_id: str, text: str) -> str:
@@ -342,22 +299,14 @@ class AgentOrchestrator:
         projects = self._kimi_project_choices.get(user_id, [])
         normalized = text.strip().lower().replace(" ", "")
 
-        # 中文序数词映射（覆盖常见前几个）
-        chinese_ordinals = {
-            "一": 1, "1": 1, "二": 2, "2": 2,
-            "三": 3, "3": 3, "四": 4, "4": 4,
-            "五": 5, "5": 5, "六": 6, "6": 6,
-            "七": 7, "7": 7, "八": 8, "8": 8,
-            "九": 9, "9": 9, "十": 10, "10": 10,
-        }
-
         # 尝试匹配「第X个」或「第X」
-        if normalized.startswith("第"):
-            suffix = normalized[1:].removesuffix("个")
-            if suffix in chinese_ordinals:
-                idx = chinese_ordinals[suffix] - 1
-                if 0 <= idx < len(projects):
-                    return projects[idx]
+        if normalized.startswith("第") or normalized.startswith("the"):
+            suffix = normalized[1:].removesuffix("个").removesuffix("th")
+            ordinals = self.catalog.get_list("orchestrator.project_choice_ordinals")
+            for idx, word in enumerate(ordinals, start=1):
+                if word == suffix or str(idx) == suffix:
+                    if 0 <= idx - 1 < len(projects):
+                        return projects[idx - 1]
 
         # 尝试纯数字
         if normalized.isdigit():
@@ -387,14 +336,7 @@ class AgentOrchestrator:
 
     def _build_kimi_enter_message(self, project: str) -> str:
         """构建进入 Kimi 直连模式的提示文本"""
-        return (
-            f"[系统] 已进入 Kimi 直连模式，项目：{project}。\n"
-            f"默认已开启 YOLO 模式（自动批准普通工具调用）。\n"
-            f"发送「kimi指令」查看当前支持的功能。\n"
-            f"默认继续该项目上一个会话；发送「新建会话」可新建；\n"
-            f"发送「切换会话」可查看/切换历史会话；\n"
-            f"回复「退出kimi code」可退出。"
-        )
+        return self.catalog.get("orchestrator.kimi_enter_message", project=project)
 
     @staticmethod
     def _agent_asked_for_kimi_project_choice(agent: Agent) -> bool:
@@ -451,7 +393,7 @@ class AgentOrchestrator:
         if not text and not media_refs:
             return ""
         if not text:
-            return f"请分析以下媒体：{' '.join(media_refs)}"
+            return self.catalog.get("orchestrator.kimi_media_only_prompt", media=" ".join(media_refs))
         if not media_refs:
             return text
         return f"{text}\n{' '.join(media_refs)}"
@@ -462,7 +404,10 @@ class AgentOrchestrator:
         session = self.state.get_kimi_session(user_id)
         if session is None:
             # 理论上不会发生，因为 _is_kimi_mode 已检查
-            return OutgoingMessage(user_id=user_id, text="会话状态异常，请重新进入 Kimi 模式。")
+            return OutgoingMessage(
+                user_id=user_id,
+                text=self.catalog.get("orchestrator.session_state_error"),
+            )
 
         # 0. 正在等待用户选择切换目标
         if user_id in self._kimi_pending_session_switch:
@@ -483,7 +428,7 @@ class AgentOrchestrator:
             self._exit_kimi_mode(user_id)
             return OutgoingMessage(
                 user_id=user_id,
-                text="已退出 Kimi 直连模式，主 Agent 接管。",
+                text=self.catalog.get("orchestrator.kimi_exit_confirmed"),
             )
 
         # 退出确认
@@ -491,13 +436,13 @@ class AgentOrchestrator:
             self._exit_kimi_mode(user_id)
             return OutgoingMessage(
                 user_id=user_id,
-                text="已退出 Kimi 直连模式，主 Agent 接管。",
+                text=self.catalog.get("orchestrator.kimi_exit_confirmed"),
             )
         if cmd_result.action == KimiCommandAction.EXIT_CANCEL:
             self._kimi_pending_exit.discard(user_id)
             return OutgoingMessage(
                 user_id=user_id,
-                text="继续 Kimi 直连模式。",
+                text=self.catalog.get("orchestrator.kimi_exit_cancelled"),
             )
 
         # 模糊退出（需要确认）
@@ -505,7 +450,7 @@ class AgentOrchestrator:
             self._kimi_pending_exit.add(user_id)
             return OutgoingMessage(
                 user_id=user_id,
-                text="当前正在 Kimi 直连模式，回复「确认」退出，回复「取消」继续。",
+                text=self.catalog.get("orchestrator.kimi_exit_ambiguous"),
             )
 
         # 新建会话
@@ -542,15 +487,16 @@ class AgentOrchestrator:
         if result.exit_code != 0:
             return OutgoingMessage(
                 user_id=user_id,
-                text=f"新建会话失败：{result.stderr or result.stdout or '未知错误'}",
+                text=self.catalog.get(
+                    "orchestrator.kimi_new_session_failed",
+                    exc=result.stderr or result.stdout or self.catalog.get("orchestrator.unknown_error"),
+                ),
             )
         return OutgoingMessage(
             user_id=user_id,
-            text=(
-                f"[系统] 已调用 kimi 命令新建会话。\n"
-                f"项目：{session.project}\n"
-                f"当前 session：{session.session_id or '（自动继续）'}\n"
-                f"现在可以直接发送消息给 Kimi 了。"
+            text=self.catalog.get(
+                "orchestrator.kimi_new_session_success",
+                project=session.project,
             ),
         )
 
@@ -563,7 +509,7 @@ class AgentOrchestrator:
         if not history:
             return OutgoingMessage(
                 user_id=user_id,
-                text="当前项目暂无历史会话记录。可发送「新建会话」创建新会话。",
+                text=self.catalog.get("orchestrator.kimi_no_history"),
             )
 
         # 设置等待状态
@@ -581,12 +527,10 @@ class AgentOrchestrator:
 
         return OutgoingMessage(
             user_id=user_id,
-            text=(
-                f"项目「{session.project}」最近的历史会话：\n\n"
-                + "\n".join(lines)
-                + "\n\n"
-                + "回复序号（如 1）切换；\n"
-                + "回复「取消」保持当前会话。"
+            text=self.catalog.get(
+                "orchestrator.kimi_switch_prompt",
+                project=session.project,
+                sessions="\n".join(lines),
             ),
         )
 
@@ -612,14 +556,14 @@ class AgentOrchestrator:
         if self._detect_cancel_switch_intent(text):
             return OutgoingMessage(
                 user_id=user_id,
-                text="已取消切换，继续当前会话。",
+                text=self.catalog.get("orchestrator.kimi_switch_cancelled"),
             )
 
         target = self._resolve_session_switch_choice(text, choices)
         if not target:
             return OutgoingMessage(
                 user_id=user_id,
-                text="未识别到有效选择，已取消切换。继续当前会话。",
+                text=self.catalog.get("orchestrator.kimi_switch_invalid"),
             )
 
         target_sid = target.get("id")
@@ -639,13 +583,16 @@ class AgentOrchestrator:
         if result.exit_code != 0:
             return OutgoingMessage(
                 user_id=user_id,
-                text=f"切换会话失败：{result.stderr or result.stdout or '未知错误'}",
+                text=self.catalog.get(
+                    "orchestrator.kimi_switch_failed",
+                    exc=result.stderr or result.stdout or self.catalog.get("orchestrator.unknown_error"),
+                ),
             )
         return OutgoingMessage(
             user_id=user_id,
-            text=(
-                f"[系统] 已切换到历史会话：{preview}\n"
-                f"现在可以继续发送消息了。"
+            text=self.catalog.get(
+                "orchestrator.kimi_switch_success",
+                preview=preview,
             ),
         )
 
@@ -671,23 +618,21 @@ class AgentOrchestrator:
 
         return None
 
-    @staticmethod
-    def _parse_session_time(updated_at: str | None) -> str:
+    def _parse_session_time(self, updated_at: str | None) -> str:
         """解析会话更新时间字符串为相对时间"""
         from datetime import datetime, timezone
 
         if not updated_at:
-            return "未知时间"
+            return self.catalog.get("orchestrator.unknown_time")
         try:
             # 处理 ISO 8601 格式，如 2026-07-14T04:38:19.048Z
             dt = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
             dt = dt.astimezone(timezone.utc)
-            return AgentOrchestrator._format_relative_time(dt.timestamp())
+            return self._format_relative_time(dt.timestamp())
         except Exception:
-            return "未知时间"
+            return self.catalog.get("orchestrator.unknown_time")
 
-    @staticmethod
-    def _format_relative_time(ts: float) -> str:
+    def _format_relative_time(self, ts: float) -> str:
         """将时间戳格式化为相对时间"""
         from datetime import datetime, timedelta
 
@@ -696,30 +641,20 @@ class AgentOrchestrator:
         delta = now - dt
 
         if delta < timedelta(seconds=30):
-            return "刚刚"
+            return self.catalog.get("time.just_now")
         if delta < timedelta(minutes=1):
-            return "几十秒前"
+            return self.catalog.get("time.seconds_ago")
         if delta < timedelta(hours=1):
-            return f"{int(delta.total_seconds() // 60)} 分钟前"
+            return self.catalog.get("time.minutes_ago", n=int(delta.total_seconds() // 60))
         if delta < timedelta(days=1):
             hours = int(delta.total_seconds() // 3600)
-            return f"{hours} 小时前"
+            return self.catalog.get("time.hours_ago", n=hours)
         if delta < timedelta(days=30):
-            return f"{delta.days} 天前"
+            return self.catalog.get("time.days_ago", n=delta.days)
         if delta < timedelta(days=365):
             months = delta.days // 30
-            return f"{months} 个月前"
-        return f"{delta.days // 365} 年前"
-
-        # 直接匹配 session_id
-        for sid in choices:
-            if normalized == sid.lower():
-                return sid
-        for sid in choices:
-            if normalized in sid.lower():
-                return sid
-
-        return None
+            return self.catalog.get("time.months_ago", n=months)
+        return self.catalog.get("time.years_ago", n=delta.days // 365)
 
     async def _forward_to_kimi(
         self,
@@ -732,7 +667,7 @@ class AgentOrchestrator:
         if not prompt:
             return OutgoingMessage(
                 user_id=user_id,
-                text="未能识别到有效内容，请发送文字或图片/视频。",
+                text=self.catalog.get("orchestrator.empty_prompt"),
             )
 
         session_id = session.session_id if session else None
@@ -806,23 +741,26 @@ class AgentOrchestrator:
             )
             logger.info("保存 Kimi session ID: user_id={}, session_id={}", user_id, extracted_sid)
 
-    @staticmethod
-    def _make_session_preview(preview: str) -> str:
+    def _make_session_preview(self, preview: str) -> str:
         """生成会话摘要
 
         - 去除占位命令和多余空白
         - 限制长度
         """
+        new_session = self.catalog.get("orchestrator.new_session_preview")
         if not preview:
-            return "新会话"
+            return new_session
         # 占位 prompt 不用于摘要
-        placeholders = {"ok", "继续", "你好"}
+        placeholders = {
+            p.strip().lower()
+            for p in self.catalog.get_list("orchestrator.new_session_placeholders")
+        }
         if preview.strip().lower() in placeholders:
-            return "新会话"
+            return new_session
         # 取第一行，去除前后空白
         first_line = preview.strip().split("\n")[0].strip()
         if not first_line:
-            return "新会话"
+            return new_session
         # 限制长度（中文约 20 字，英文约 40 字符）
         max_len = 30
         if len(first_line) > max_len:
@@ -856,36 +794,27 @@ class AgentOrchestrator:
         if "No model configured" in result.stderr or "login" in result.stderr.lower():
             return OutgoingMessage(
                 user_id=user_id,
-                text=(
-                    "Kimi Code CLI 尚未配置模型或登录。\n"
-                    "请在运行本服务的终端执行：\n"
-                    "  kimi\n"
-                    "然后在 TUI 中使用 /login 登录，或设置默认模型。\n"
-                    "也可在 Kimi Code 配置文件中设置 default_model。\n"
-                    "配置完成后重新进入 Kimi 直连模式即可。"
-                ),
+                text=self.catalog.get("orchestrator.kimi_not_configured"),
             )
         output = result.stdout or ""
         if result.stderr:
             output += f"\n[stderr]\n{result.stderr}"
         return OutgoingMessage(
             user_id=user_id,
-            text=output or "Kimi Code 未返回输出。",
+            text=output or self.catalog.get("orchestrator.kimi_empty_output"),
         )
 
-    @staticmethod
-    def _detect_cancel_switch_intent(text: str) -> bool:
+    def _detect_cancel_switch_intent(self, text: str) -> bool:
         """检测取消切换意图"""
-        patterns = ["取消", "不切换", "暂不", "先不", "no", "n"]
+        patterns = self.catalog.get_list("commands.kimi.exit_cancel_patterns")
         normalized = text.strip().lower().replace(" ", "")
         return normalized in [p.lower().replace(" ", "") for p in patterns]
 
-    @staticmethod
-    def _extract_context_warning(stdout: str) -> str:
+    def _extract_context_warning(self, stdout: str) -> str:
         """从 Kimi 回复中提取上下文警告信息"""
         lines = stdout.split("\n")
         for line in lines:
             if "[CONTEXT_WARNING]" in line:
                 return line.replace("[CONTEXT_WARNING]", "").strip()
-        return "上下文使用率较高，建议压缩。"
+        return self.catalog.get("orchestrator.context_warning_high")
 

@@ -89,6 +89,7 @@ class LoggingConfig(BaseModel):
 class Settings(BaseModel):
     """全局配置模型"""
 
+    language: str = "zh"
     platform: PlatformConfig
     security: SecurityConfig
     llm: LLMConfig

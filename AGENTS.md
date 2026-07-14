@@ -34,6 +34,7 @@
 | `ToolRegistry` | 工具注册与执行 |
 | `ConversationMemory` | 单用户 LLM 对话历史 |
 | `UserConfirmation` | 危险操作确认管理 |
+| `PromptCatalog` | 多语言提示词目录（`src/i18n/`），按语言维护 Markdown 文件 |
 
 ## 文档目录
 
@@ -76,6 +77,7 @@
 - [src/agent/](src/agent/) — ReAct Agent + 工具注册 + 记忆 + 确认
 - [src/tools/](src/tools/) — 工具实现（8 个工具）
 - [src/utils/](src/utils/) — 日志 + 安全工具
+- [src/i18n/](src/i18n/) — 多语言提示词目录（`zh.md` / `en.md`）
 
 ## 快速导航
 
@@ -93,5 +95,6 @@
 3. 调用 Kimi Code CLI 前，按需读取 [kimi-code skill](skills/kimi-code.md)
 4. 调用 OS 级工具前，按需读取 [os-commands skill](skills/os-commands.md)
 5. 修改配置模型：同步更新 [config.yaml.example](config.yaml.example)
-6. 设计文档更新在 `docs/design/` 下维护，初版历史保留在 `docs/superpowers/`
-7. 文档超过 150 行时按模块拆分，并更新本文档的导航链接
+6. 新增或修改用户可见文案 / LLM 提示词 / 命令关键词时，同步更新 `src/i18n/prompts/zh.md` 与 `src/i18n/prompts/en.md` 中相同 key
+7. 设计文档更新在 `docs/design/` 下维护，初版历史保留在 `docs/superpowers/`
+8. 文档超过 150 行时按模块拆分，并更新本文档的导航链接

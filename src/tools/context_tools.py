@@ -8,11 +8,23 @@ from typing import Any
 from src.agent.context_manager import ContextManager
 from src.agent.memory import ConversationMemory
 from src.agent.tool import Tool, ToolParameter
+from src.i18n import load_catalog
+from src.i18n.catalog import PromptCatalog
 from src.llm.client import LLMClient
 
 
 class ContextStatusTool(Tool):
     """查询当前对话上下文使用状态"""
+
+    def __init__(
+        self,
+        monitor: ContextManager,
+        memory: ConversationMemory,
+        catalog: PromptCatalog | None = None,
+    ):
+        self.monitor = monitor
+        self.memory = memory
+        self.catalog = catalog or load_catalog("zh")
 
     @property
     def name(self) -> str:
@@ -20,32 +32,38 @@ class ContextStatusTool(Tool):
 
     @property
     def description(self) -> str:
-        return (
-            "查询当前对话的上下文使用状态，包括 token 使用量、消息数、使用率百分比。"
-            "当用户询问上下文状态、记忆使用情况、对话历史长度时使用此工具。"
-        )
+        return self.catalog.get("tools.context_status.description")
 
     @property
     def parameters(self) -> list[ToolParameter]:
         return []
 
-    def __init__(self, monitor: ContextManager, memory: ConversationMemory):
-        self.monitor = monitor
-        self.memory = memory
-
     async def execute(self, user_id: str, **kwargs: Any) -> str:
         status = self.monitor.check_agent(self.memory)
         percent = int(status.usage_percent * 100)
-        return (
-            f"上下文状态：\n"
-            f"- 使用量：约 {percent}%（{status.current_tokens}/{status.max_tokens} tokens）\n"
-            f"- 消息数：{status.message_count} 条\n"
-            f"- 预警阈值：80%"
+        return self.catalog.get(
+            "tools.context_status.result",
+            percent=percent,
+            current_tokens=status.current_tokens,
+            max_tokens=status.max_tokens,
+            message_count=status.message_count,
         )
 
 
 class ContextCompactTool(Tool):
     """压缩对话上下文"""
+
+    def __init__(
+        self,
+        monitor: ContextManager,
+        memory: ConversationMemory,
+        llm: LLMClient,
+        catalog: PromptCatalog | None = None,
+    ):
+        self.monitor = monitor
+        self.memory = memory
+        self.llm = llm
+        self.catalog = catalog or load_catalog("zh")
 
     @property
     def name(self) -> str:
@@ -53,43 +71,7 @@ class ContextCompactTool(Tool):
 
     @property
     def description(self) -> str:
-        return (
-            "压缩对话历史，将历史消息摘要为精简版本，释放上下文空间。"
-            "当用户要求压缩上下文、清理记忆、减少 token 使用，或上下文使用率超过 80% 时主动使用此工具。"
-            "压缩后会保留关键信息，但可能丢失部分细节。"
-        )
-
-    @property
-    def parameters(self) -> list[ToolParameter]:
-        return []
-
-    def __init__(self, monitor: ContextManager, memory: ConversationMemory, llm: LLMClient):
-        self.monitor = monitor
-        self.memory = memory
-        self.llm = llm
-
-    async def execute(self, user_id: str, **kwargs: Any) -> str:
-        try:
-            summary = await self.monitor.compact_agent(self.memory, self.llm)
-            return f"已压缩对话历史。摘要：\n{summary[:500]}"
-        except Exception as exc:
-            return f"压缩失败：{exc}。建议发送「清空记忆」重置。"
-
-
-class ContextClearTool(Tool):
-    """清空对话记忆"""
-
-    @property
-    def name(self) -> str:
-        return "context_clear"
-
-    @property
-    def description(self) -> str:
-        return (
-            "清空对话记忆，保留 system prompt。"
-            "当用户要求清空记忆、重置对话、重新开始，或压缩失败时使用此工具。"
-            "注意：清空后所有历史对话将丢失！"
-        )
+        return self.catalog.get("tools.context_compact.description")
 
     @property
     def parameters(self) -> list[ToolParameter]:
@@ -99,10 +81,51 @@ class ContextClearTool(Tool):
     def is_dangerous(self) -> bool:
         return True
 
-    def __init__(self, monitor: ContextManager, memory: ConversationMemory):
+    @property
+    def dangerous_description(self) -> str:
+        return self.catalog.get("tools.context_compact.is_dangerous_hint")
+
+    async def execute(self, user_id: str, **kwargs: Any) -> str:
+        try:
+            summary = await self.monitor.compact_agent(self.memory, self.llm)
+            return self.catalog.get("tools.context_compact.result", summary=summary[:500])
+        except Exception as exc:
+            return self.catalog.get("tools.context_compact.failed", exc=exc)
+
+
+class ContextClearTool(Tool):
+    """清空对话记忆"""
+
+    def __init__(
+        self,
+        monitor: ContextManager,
+        memory: ConversationMemory,
+        catalog: PromptCatalog | None = None,
+    ):
         self.monitor = monitor
         self.memory = memory
+        self.catalog = catalog or load_catalog("zh")
+
+    @property
+    def name(self) -> str:
+        return "context_clear"
+
+    @property
+    def description(self) -> str:
+        return self.catalog.get("tools.context_clear.description")
+
+    @property
+    def parameters(self) -> list[ToolParameter]:
+        return []
+
+    @property
+    def is_dangerous(self) -> bool:
+        return True
+
+    @property
+    def dangerous_description(self) -> str:
+        return self.catalog.get("tools.context_clear.is_dangerous_hint")
 
     async def execute(self, user_id: str, **kwargs: Any) -> str:
         self.monitor.clear_agent(self.memory)
-        return "已清空对话记忆，system prompt 保留。可以开始新的对话了。"
+        return self.catalog.get("tools.context_clear.result")

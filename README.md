@@ -1,5 +1,7 @@
 # Call My Kimi
 
+[English README](README.en.md)
+
 基于 Python 3.12+ 的本地 Agent 服务，集成 Lark（飞书）机器人与 Kimi Code CLI，让你在飞书私聊中直接指挥 Kimi 修改本地项目代码。
 
 ## 功能特性
@@ -78,6 +80,9 @@ security:
   workspace: "E:\\work\\py-workspace"
   whitelist:
     - "ou_xxx"  # 你的飞书 open_id
+
+# 界面与提示词语言：zh / en
+language: "zh"
 ```
 
 ### 3. 启动服务
@@ -145,6 +150,7 @@ Agent 会判断意图、选择工具、执行修改并返回结果。
 │   ├── adapters/      # 外部服务适配器（飞书、Kimi Code CLI）
 │   ├── agent/         # Agent 核心（记忆、工具注册表、上下文管理）
 │   ├── core/          # 业务编排（Orchestrator、Executor、State 等）
+│   ├── i18n/          # 多语言提示词目录（zh.md / en.md）
 │   ├── llm/           # LLM 调用封装（LiteLLM）
 │   ├── models/        # 数据模型
 │   ├── tools/         # 工具实现

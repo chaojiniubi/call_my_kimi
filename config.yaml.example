@@ -1,3 +1,6 @@
+# 界面与提示词语言：zh / en
+language: "zh"
+
 # 平台配置
 platform:
   type: "feishu"

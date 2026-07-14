@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from src.core.state import KimiSession, StateManager
+    from src.i18n.catalog import PromptCatalog
 
 
 class KimiCommandAction(Enum):
@@ -48,59 +49,37 @@ class KimiCommandHandler:
     集中维护 Kimi 直连模式下的用户指令解析、模式状态切换与帮助文本。
     """
 
-    # 帮助指令
-    HELP_PATTERNS = {
-        "kimi指令",
-        "kimi 指令",
-        "kimi命令",
-        "kimi 命令",
-        "kimi 帮助",
-        "kimi帮助",
-        "kimi help",
-    }
-
-    # 会话管理
-    NEW_SESSION_PATTERNS = {"新建会话", "新会话", "开启新会话"}
-    SWITCH_SESSION_PATTERNS = {"切换会话", "历史会话", "换会话", "查看会话"}
-
-    # 思考模式
-    THINKING_ON_PATTERNS = {
-        "开启思考模式",
-        "打开思考模式",
-        "思考模式 on",
-        "思考模式 开",
-    }
-    THINKING_OFF_PATTERNS = {"关闭思考模式", "思考模式 off", "思考模式 关"}
-
-    # 计划模式
-    PLAN_ON_PATTERNS = {"开启计划模式", "打开计划模式", "计划模式 on", "计划模式 开"}
-    PLAN_OFF_PATTERNS = {"关闭计划模式", "计划模式 off", "计划模式 关"}
-
-    # YOLO 模式
-    YOLO_ON_PATTERNS = {"开启yolo", "打开yolo", "yolo on", "yolo 开", "开启yolo模式"}
-    YOLO_OFF_PATTERNS = {"关闭yolo", "yolo off", "yolo 关", "关闭yolo模式"}
-
-    # Auto 模式
-    AUTO_ON_PATTERNS = {"开启auto", "打开auto", "auto on", "auto 开", "开启自动模式", "打开自动模式"}
-    AUTO_OFF_PATTERNS = {"关闭auto", "auto off", "auto 关", "关闭自动模式"}
-
-    # 强制退出（明确包含 kimi 的短语），立即执行不确认
-    FORCE_EXIT_PATTERNS = {
-        "退出kimi code",
-        "退出kimi",
-        "退出 kimi",
-        "结束kimi",
-        "结束 kimi",
-        "关闭kimi",
-        "关闭 kimi",
-    }
-    # 模糊退出，需要用户确认
-    AMBIGUOUS_EXIT_PATTERNS = {"退出", "结束", "关闭"}
-    EXIT_CONFIRM_PATTERNS = {"确认", "确定", "是的", "是", "退出"}
-    EXIT_CANCEL_PATTERNS = {"取消", "不了", "否", "不", "继续"}
-
-    def __init__(self, state: "StateManager"):
+    def __init__(self, state: "StateManager", catalog: "PromptCatalog"):
         self.state = state
+        self.catalog = catalog
+
+        # 帮助指令
+        self.help_patterns = self._pattern_set("commands.kimi.help_patterns")
+        # 会话管理
+        self.new_session_patterns = self._pattern_set("commands.kimi.new_session_patterns")
+        self.switch_session_patterns = self._pattern_set("commands.kimi.switch_session_patterns")
+        # 思考模式
+        self.thinking_on_patterns = self._pattern_set("commands.kimi.thinking_on_patterns")
+        self.thinking_off_patterns = self._pattern_set("commands.kimi.thinking_off_patterns")
+        # 计划模式
+        self.plan_on_patterns = self._pattern_set("commands.kimi.plan_on_patterns")
+        self.plan_off_patterns = self._pattern_set("commands.kimi.plan_off_patterns")
+        # YOLO 模式
+        self.yolo_on_patterns = self._pattern_set("commands.kimi.yolo_on_patterns")
+        self.yolo_off_patterns = self._pattern_set("commands.kimi.yolo_off_patterns")
+        # Auto 模式
+        self.auto_on_patterns = self._pattern_set("commands.kimi.auto_on_patterns")
+        self.auto_off_patterns = self._pattern_set("commands.kimi.auto_off_patterns")
+        # 强制退出（明确提到 kimi），立即执行不确认
+        self.force_exit_patterns = self._pattern_set("commands.kimi.force_exit_patterns")
+        # 模糊退出，需要用户确认
+        self.ambiguous_exit_patterns = self._pattern_set("commands.kimi.ambiguous_exit_patterns")
+        self.exit_confirm_patterns = self._pattern_set("commands.kimi.exit_confirm_patterns")
+        self.exit_cancel_patterns = self._pattern_set("commands.kimi.exit_cancel_patterns")
+
+    def _pattern_set(self, key: str) -> set[str]:
+        """从 catalog 读取模式列表并返回规范化集合"""
+        return self._normalize(set(self.catalog.get_list(key)))
 
     def handle(
         self,
@@ -113,80 +92,67 @@ class KimiCommandHandler:
 
         # 优先处理待确认的退出
         if pending_exit:
-            if normalized in self._normalize(self.EXIT_CONFIRM_PATTERNS):
+            if normalized in self.exit_confirm_patterns:
                 return KimiCommandResult(KimiCommandAction.EXIT_CONFIRM)
-            if normalized in self._normalize(self.EXIT_CANCEL_PATTERNS):
+            if normalized in self.exit_cancel_patterns:
                 return KimiCommandResult(KimiCommandAction.EXIT_CANCEL)
             return KimiCommandResult(
                 KimiCommandAction.NONE,
-                message="请回复「确认」退出，或「取消」继续。",
+                message=self.catalog.get("commands.kimi.exit_pending_hint"),
             )
 
         # 帮助
-        if normalized in self._normalize(self.HELP_PATTERNS):
+        if normalized in self.help_patterns:
             return KimiCommandResult(
                 KimiCommandAction.HELP,
                 message=self.get_help_text(),
             )
 
         # 新建会话
-        if normalized in self._normalize(self.NEW_SESSION_PATTERNS):
+        if normalized in self.new_session_patterns:
             return KimiCommandResult(KimiCommandAction.NEW_SESSION)
 
         # 切换会话
-        if normalized in self._normalize(self.SWITCH_SESSION_PATTERNS):
+        if normalized in self.switch_session_patterns:
             return KimiCommandResult(KimiCommandAction.SWITCH_SESSION)
 
         # 思考模式
-        if normalized in self._normalize(self.THINKING_ON_PATTERNS):
+        if normalized in self.thinking_on_patterns:
             return self._toggle_thinking(user_id, True)
-        if normalized in self._normalize(self.THINKING_OFF_PATTERNS):
+        if normalized in self.thinking_off_patterns:
             return self._toggle_thinking(user_id, False)
 
         # 计划模式
-        if normalized in self._normalize(self.PLAN_ON_PATTERNS):
+        if normalized in self.plan_on_patterns:
             return self._toggle_plan(user_id, True)
-        if normalized in self._normalize(self.PLAN_OFF_PATTERNS):
+        if normalized in self.plan_off_patterns:
             return self._toggle_plan(user_id, False)
 
         # YOLO 模式
-        if normalized in self._normalize(self.YOLO_ON_PATTERNS):
+        if normalized in self.yolo_on_patterns:
             return self._toggle_yolo(user_id, True)
-        if normalized in self._normalize(self.YOLO_OFF_PATTERNS):
+        if normalized in self.yolo_off_patterns:
             return self._toggle_yolo(user_id, False)
 
         # Auto 模式
-        if normalized in self._normalize(self.AUTO_ON_PATTERNS):
+        if normalized in self.auto_on_patterns:
             return self._toggle_auto(user_id, True)
-        if normalized in self._normalize(self.AUTO_OFF_PATTERNS):
+        if normalized in self.auto_off_patterns:
             return self._toggle_auto(user_id, False)
 
         # 强制退出（明确提到 kimi）
-        if normalized in self._normalize(self.FORCE_EXIT_PATTERNS):
+        if normalized in self.force_exit_patterns:
             return KimiCommandResult(KimiCommandAction.FORCE_EXIT)
 
         # 模糊退出（仅「退出/结束/关闭」），需要确认
-        if normalized in self._normalize(self.AMBIGUOUS_EXIT_PATTERNS):
+        if normalized in self.ambiguous_exit_patterns:
             return KimiCommandResult(KimiCommandAction.EXIT)
 
         return KimiCommandResult(KimiCommandAction.NONE)
 
     def get_help_text(self) -> str:
         """生成 Kimi 指令帮助文本"""
-        return (
-            "「kimi指令」列表：\n\n"
-            "会话管理：\n"
-            "  新建会话 — 开启一个全新的 Kimi 会话\n"
-            "  切换会话 — 查看并切换到历史会话\n\n"
-            "模式开关（当前会话生效）：\n"
-            "  开启思考模式 / 关闭思考模式\n"
-            "  开启计划模式 / 关闭计划模式\n"
-            "  开启YOLO / 关闭YOLO（自动批准普通工具调用）\n"
-            "  开启Auto / 关闭Auto（完全自动，忽略提问）\n\n"
-            "其他：\n"
-            "  退出kimi code — 退出直连模式\n\n"
-            "当前模式可在对话中随时切换。"
-        )
+        return self.catalog.get("commands.kimi.help_text")
 
     def _require_session(self, user_id: str) -> "KimiSession | None":
         session = self.state.get_kimi_session(user_id)
@@ -199,14 +165,14 @@ class KimiCommandHandler:
         if session is None:
             return self._not_in_kimi_mode()
         session.thinking_mode = thinking_mode
-        return self._status_result(session, "思考模式", thinking_mode)
+        return self._status_result(session, self.catalog.get("commands.kimi.status_thinking_name", default="思考模式"), thinking_mode)
 
     def _toggle_plan(self, user_id: str, plan_mode: bool) -> KimiCommandResult:
         session = self._require_session(user_id)
         if session is None:
             return self._not_in_kimi_mode()
         session.plan_mode = plan_mode
-        return self._status_result(session, "计划模式", plan_mode)
+        return self._status_result(session, self.catalog.get("commands.kimi.status_plan_name", default="计划模式"), plan_mode)
 
     def _toggle_yolo(self, user_id: str, yolo_mode: bool) -> KimiCommandResult:
         session = self._require_session(user_id)
@@ -215,7 +181,7 @@ class KimiCommandHandler:
         session.yolo_mode = yolo_mode
         if yolo_mode:
             session.auto_mode = False
-        return self._status_result(session, "YOLO 模式", yolo_mode)
+        return self._status_result(session, self.catalog.get("commands.kimi.status_yolo_name", default="YOLO 模式"), yolo_mode)
 
     def _toggle_auto(self, user_id: str, auto_mode: bool) -> KimiCommandResult:
         session = self._require_session(user_id)
@@ -224,36 +190,47 @@ class KimiCommandHandler:
         session.auto_mode = auto_mode
         if auto_mode:
             session.yolo_mode = False
-        return self._status_result(session, "Auto 模式", auto_mode)
+        return self._status_result(session, self.catalog.get("commands.kimi.status_auto_name", default="Auto 模式"), auto_mode)
 
-    @staticmethod
-    def _status_result(session: "KimiSession", name: str, value: bool) -> KimiCommandResult:
-        status = KimiCommandHandler._build_status_line(session)
+    def _status_result(self, session: "KimiSession", name: str, value: bool) -> KimiCommandResult:
+        status = self._build_status_line(session)
+        state = (
+            self.catalog.get("commands.kimi.toggle_on")
+            if value
+            else self.catalog.get("commands.kimi.toggle_off")
+        )
         return KimiCommandResult(
             KimiCommandAction.NONE,
-            message=f"已切换：{name}：{'开启' if value else '关闭'}\n当前状态：{status}",
+            message=self.catalog.get(
+                "commands.kimi.toggled",
+                name=name,
+                state=state,
+                status=status,
+            ),
         )
 
-    @staticmethod
-    def _not_in_kimi_mode() -> KimiCommandResult:
+    def _not_in_kimi_mode(self) -> KimiCommandResult:
         return KimiCommandResult(
             KimiCommandAction.NONE,
-            message="当前不在 Kimi 直连模式中。",
+            message=self.catalog.get("commands.kimi.not_in_mode"),
         )
 
-    @staticmethod
-    def _build_status_line(session: "KimiSession") -> str:
+    def _build_status_line(self, session: "KimiSession") -> str:
         """构建当前模式状态行"""
         modes = []
-        modes.append("思考：开" if session.thinking_mode else "思考：关")
+        on = self.catalog.get("commands.kimi.status_on")
+        off = self.catalog.get("commands.kimi.status_off")
+        modes.append(
+            self.catalog.get("commands.kimi.status_thinking", state=on if session.thinking_mode else off)
+        )
         if session.plan_mode:
-            modes.append("计划：开")
+            modes.append(self.catalog.get("commands.kimi.status_plan", state=on))
         if session.auto_mode:
-            modes.append("Auto：开")
+            modes.append(self.catalog.get("commands.kimi.status_auto", state=on))
         elif session.yolo_mode:
-            modes.append("YOLO：开")
+            modes.append(self.catalog.get("commands.kimi.status_yolo", state=on))
         else:
-            modes.append("权限：手动")
+            modes.append(self.catalog.get("commands.kimi.status_manual"))
         return "、".join(modes)
 
     @staticmethod

@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 
 from src.core.kimi_commands import KimiCommandAction, KimiCommandHandler
 from src.core.state import StateManager
+from src.i18n import load_catalog
 
 
 @pytest.fixture
@@ -17,7 +18,7 @@ def state():
 
 @pytest.fixture
 def handler(state):
-    return KimiCommandHandler(state)
+    return KimiCommandHandler(state, load_catalog("zh"))
 
 
 @pytest.fixture

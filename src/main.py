@@ -28,12 +28,14 @@ from src.models.message import IncomingMessage, OutgoingMessage
 
 def parse_args() -> argparse.Namespace:
     """解析命令行参数"""
-    parser = argparse.ArgumentParser(description="Call My Kimi 本地 Agent 服务")
+    parser = argparse.ArgumentParser(
+        description="Call My Kimi 本地 Agent 服务 / Local agent service"
+    )
     parser.add_argument(
         "--config",
         type=str,
         default="config.yaml",
-        help="配置文件路径（默认：config.yaml）",
+        help="配置文件路径（默认：config.yaml）/ Path to config file (default: config.yaml)",
     )
     return parser.parse_args()
 
@@ -173,7 +175,8 @@ async def main(config_path: Path | None = None) -> None:
             try:
                 await adapter.send(
                     OutgoingMessage(
-                        user_id=msg.user_id, text="服务内部错误，请稍后重试。"
+                        user_id=msg.user_id,
+                        text=orchestrator.catalog.get("orchestrator.generic_error"),
                     )
                 )
             except Exception as send_exc:

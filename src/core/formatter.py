@@ -3,6 +3,9 @@
 提供 MessageFormatter 用于将执行结果和 diff 格式化为用户可读消息。
 """
 
+from src.i18n import load_catalog
+from src.i18n.catalog import PromptCatalog
+
 
 class MessageFormatter:
     """消息格式化器
@@ -11,12 +14,14 @@ class MessageFormatter:
     支持最大长度截断。
     """
 
-    def __init__(self, max_length: int = 2000):
+    def __init__(self, max_length: int = 2000, catalog: PromptCatalog | None = None):
         """
         Args:
             max_length: 输出消息最大长度，默认 2000。
+            catalog: 多语言提示词目录，默认加载中文。
         """
         self.max_length = max_length
+        self.catalog = catalog or load_catalog("zh")
 
     def format(self, result, diff: str = "") -> str:
         """格式化执行结果为字符串
@@ -28,23 +33,23 @@ class MessageFormatter:
         Returns:
             格式化后的消息字符串，带 "Kimi Code：" 前缀。
         """
-        parts = ["Kimi Code："]
+        parts = [self.catalog.get("formatter.prefix")]
 
         if result.exit_code != 0:
-            parts.append(f"执行失败（exit_code={result.exit_code}）")
+            parts.append(self.catalog.get("formatter.execution_failed", exit_code=result.exit_code))
         else:
-            parts.append("执行成功")
+            parts.append(self.catalog.get("formatter.execution_success"))
 
         if result.stdout:
-            parts.append(f"\n标准输出：\n{result.stdout}")
+            parts.append(f"\n{self.catalog.get('formatter.stdout_label')}\n{result.stdout}")
 
         if result.stderr:
-            parts.append(f"\n标准错误：\n{result.stderr}")
+            parts.append(f"\n{self.catalog.get('formatter.stderr_label')}\n{result.stderr}")
 
         if diff:
-            parts.append(f"\n代码变更：\n{diff}")
+            parts.append(f"\n{self.catalog.get('formatter.diff_label')}\n{diff}")
         elif result.diff:
-            parts.append(f"\n代码变更：\n{result.diff}")
+            parts.append(f"\n{self.catalog.get('formatter.diff_label')}\n{result.diff}")
 
         text = "".join(parts)
 

@@ -5,15 +5,24 @@ from pathlib import Path
 from src.agent.tool import Tool, ToolParameter
 from src.core.git import GitOperator
 from src.core.state import StateManager
+from src.i18n import load_catalog
+from src.i18n.catalog import PromptCatalog
 
 
 class GitStatusTool(Tool):
     """查看指定项目的 git 状态"""
 
-    def __init__(self, git: GitOperator, state: StateManager, workspace: str):
+    def __init__(
+        self,
+        git: GitOperator,
+        state: StateManager,
+        workspace: str,
+        catalog: PromptCatalog | None = None,
+    ):
         self.git = git
         self.state = state
         self.workspace = Path(workspace)
+        self.catalog = catalog or load_catalog("zh")
 
     @property
     def name(self) -> str:
@@ -21,7 +30,7 @@ class GitStatusTool(Tool):
 
     @property
     def description(self) -> str:
-        return "查看 workspace 中指定项目的 git 状态。如果不指定项目名，则查看最近操作的项目。"
+        return self.catalog.get("tools.git_status.description")
 
     @property
     def parameters(self) -> list[ToolParameter]:
@@ -29,7 +38,7 @@ class GitStatusTool(Tool):
             ToolParameter(
                 name="project",
                 param_type="string",
-                description="项目名称，对应 workspace 下的目录名。可选。",
+                description=self.catalog.get("tools.git_status.params.project"),
                 required=False,
             ),
         ]
@@ -39,14 +48,14 @@ class GitStatusTool(Tool):
         project = kwargs.get("project") or ""
         path = self._resolve_path(user_id, project)
         if path is None:
-            return "未指定项目，也没有最近操作的项目。"
+            return self.catalog.get("tools.git_status.no_project")
         if not path.exists():
-            return f"项目未找到：{path.name}"
+            return self.catalog.get("tools.git_status.project_not_found", project=path.name)
         try:
             status = await self.git.status(path)
-            return status or "工作区干净，无改动。"
+            return status or self.catalog.get("tools.git_status.clean")
         except Exception as exc:
-            return f"查询 git 状态失败：{exc}"
+            return self.catalog.get("tools.git_status.failed", exc=exc)
 
     def _resolve_path(self, user_id: str, project: str) -> Path | None:
         """解析项目路径"""

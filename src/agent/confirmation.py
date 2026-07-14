@@ -7,18 +7,21 @@ from dataclasses import dataclass
 from time import time
 
 from src.core.state import PendingApproval
+from src.i18n import load_catalog
+from src.i18n.catalog import PromptCatalog
 
 
-# 用户表达确认的常用词
-_APPROVE_WORDS = {"确认", "是", "yes", "y", "执行", "推送", "同意", "好"}
-_DENY_WORDS = {"取消", "否", "no", "n", "不同意", "算了", "不要"}
-
-
+@dataclass
 class UserConfirmation:
     """用户确认管理器"""
 
-    def __init__(self, timeout_seconds: float = 300.0):
+    def __init__(
+        self,
+        timeout_seconds: float = 300.0,
+        catalog: PromptCatalog | None = None,
+    ):
         self.timeout = timeout_seconds
+        self.catalog = catalog or load_catalog("zh")
         self._pending: dict[str, PendingApproval] = {}
 
     def request(
@@ -53,11 +56,17 @@ class UserConfirmation:
 
     def is_approval(self, user_input: str) -> bool:
         """判断用户输入是否为确认"""
-        return user_input.strip().lower() in _APPROVE_WORDS
+        return user_input.strip().lower() in self._approve_words()
 
     def is_denial(self, user_input: str) -> bool:
         """判断用户输入是否为拒绝"""
-        return user_input.strip().lower() in _DENY_WORDS
+        return user_input.strip().lower() in self._deny_words()
+
+    def _approve_words(self) -> set[str]:
+        return {w.lower() for w in self.catalog.get_list("confirmation.approve_words")}
+
+    def _deny_words(self) -> set[str]:
+        return {w.lower() for w in self.catalog.get_list("confirmation.deny_words")}
 
     def approve(self, user_id: str) -> PendingApproval | None:
         """标记操作为已批准并返回"""

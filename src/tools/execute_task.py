@@ -5,16 +5,25 @@ from pathlib import Path
 from src.agent.tool import Tool, ToolParameter
 from src.core.executor import Executor
 from src.core.state import StateManager
+from src.i18n import load_catalog
+from src.i18n.catalog import PromptCatalog
 from src.models.message import Command
 
 
 class ExecuteTaskTool(Tool):
     """在 workspace 指定项目中执行代码修改任务"""
 
-    def __init__(self, executor: Executor, state: StateManager, workspace: str):
+    def __init__(
+        self,
+        executor: Executor,
+        state: StateManager,
+        workspace: str,
+        catalog: PromptCatalog | None = None,
+    ):
         self.executor = executor
         self.state = state
         self.workspace = Path(workspace)
+        self.catalog = catalog or load_catalog("zh")
 
     @property
     def name(self) -> str:
@@ -22,10 +31,7 @@ class ExecuteTaskTool(Tool):
 
     @property
     def description(self) -> str:
-        return (
-            "在 workspace 下的指定项目中执行代码修改任务，调用 Kimi Code CLI。"
-            "执行前请确保项目存在，必要时可先调用 list_projects 查看。"
-        )
+        return self.catalog.get("tools.execute_task.description")
 
     @property
     def parameters(self) -> list[ToolParameter]:
@@ -33,12 +39,12 @@ class ExecuteTaskTool(Tool):
             ToolParameter(
                 name="project",
                 param_type="string",
-                description="项目名称，对应 workspace 下的目录名",
+                description=self.catalog.get("tools.execute_task.params.project"),
             ),
             ToolParameter(
                 name="task",
                 param_type="string",
-                description="具体的代码修改任务描述",
+                description=self.catalog.get("tools.execute_task.params.task"),
             ),
         ]
 
@@ -47,11 +53,14 @@ class ExecuteTaskTool(Tool):
         project = kwargs.get("project", "").strip()
         task = kwargs.get("task", "").strip()
         if not project or not task:
-            return "请提供项目名和任务描述。"
+            return self.catalog.get("tools.execute_task.missing_args")
 
         path = self.workspace / project
         if not path.exists() or not path.is_dir():
-            return f"项目未找到：{project}，请先用 list_projects 查看可用项目。"
+            return self.catalog.get(
+                "tools.execute_task.project_not_found",
+                project=project,
+            )
 
         cmd = Command(project=project, task=task, user_id=user_id)
         result = await self.executor.run(cmd)

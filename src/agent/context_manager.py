@@ -6,6 +6,8 @@
 from dataclasses import dataclass
 
 from src.agent.memory import ChatMessage, ConversationMemory
+from src.i18n import load_catalog
+from src.i18n.catalog import PromptCatalog
 
 
 @dataclass
@@ -34,11 +36,17 @@ class AgentContextMonitor:
     # 中文/英文平均 token 比例估算（保守值）
     TOKENS_PER_CHAR = 2.0
 
-    def __init__(self, max_tokens: int | None = None, warning_threshold: float | None = None):
+    def __init__(
+        self,
+        max_tokens: int | None = None,
+        warning_threshold: float | None = None,
+        catalog: PromptCatalog | None = None,
+    ):
         self.max_tokens = max_tokens or self.DEFAULT_CONTEXT_WINDOW
         threshold = warning_threshold or self.WARNING_THRESHOLD
         self.warning_threshold = int(self.max_tokens * threshold)
         self._warning_sent = False
+        self.catalog = catalog or load_catalog("zh")
 
     def estimate_tokens(self, text: str) -> int:
         """估算文本的 token 数量
@@ -86,35 +94,20 @@ class AgentContextMonitor:
         )
 
     def get_warning_message(self, status: ContextStatus) -> str:
-        """生成预警消息
-
-        Args:
-            status: 上下文状态报告
-
-        Returns:
-            str: 给用户的预警提示文本
-        """
+        """生成预警消息"""
         percent = int(status.usage_percent * 100)
-        return (
-            f"上下文使用量预警：当前约 {percent}%（{status.current_tokens}/{status.max_tokens} tokens）\n"
-            f"建议：回复「压缩上下文」或「清空记忆」释放空间。"
+        return self.catalog.get(
+            "context.warning_message",
+            percent=percent,
+            current_tokens=status.current_tokens,
+            max_tokens=status.max_tokens,
         )
 
     async def compact(self, memory: ConversationMemory, llm_client) -> str:
-        """压缩对话记忆
-
-        使用 LLM 将历史对话压缩为摘要，保留关键信息。
-
-        Args:
-            memory: 对话记忆对象
-            llm_client: LLM 客户端
-
-        Returns:
-            str: 压缩后的摘要文本
-        """
+        """压缩对话记忆"""
         messages = memory.to_litellm_messages()
         if len(messages) <= 2:
-            return "对话历史较短，无需压缩。"
+            return self.catalog.get("context.short_history")
 
         # 保留 system prompt
         system_content = None
@@ -129,25 +122,22 @@ class AgentContextMonitor:
         )
 
         if not history_text.strip():
-            return "没有可压缩的对话历史。"
+            return self.catalog.get("context.no_history")
 
-        prompt = (
-            "请将以下对话历史压缩为简洁的摘要，保留所有关键信息、"
-            "决策结果和待办事项。摘要应足够详细，让后续对话能基于此继续。\n\n"
-            f"{history_text[:4000]}\n\n"  # 限制长度避免超出上下文
-            "摘要："
-        )
+        prompt = self.catalog.get("context.compact_prompt", history=history_text[:4000])
 
         try:
             summary = await llm_client.ask(prompt)
         except Exception:
-            summary = "（上下文压缩失败，建议手动清空记忆重新开始）"
+            summary = self.catalog.get("context.compact_failed")
 
         # 清空记忆并设置摘要
         memory.clear()
         if system_content:
             memory.messages.append(ChatMessage(role="system", content=system_content))
-        memory.add_assistant(f"[历史摘要] {summary}")
+        memory.add_assistant(
+            self.catalog.get("context.history_summary_prefix") + summary
+        )
 
         self._warning_sent = False
 
@@ -172,24 +162,16 @@ class KimiModeTracker:
     # 后续检查间隔
     REPEAT_CHECK = 5
 
-    # 上下文检查提示（让 Kimi 自检）
-    CHECK_PROMPT = (
-        "[系统检查] 请评估当前会话上下文使用率。"
-        "如果超过80%，请在回复开头加上 [CONTEXT_WARNING] 标记并建议用户执行 /compact。"
-    )
-
-    def __init__(self):
+    def __init__(self, catalog: PromptCatalog | None = None):
+        self.catalog = catalog or load_catalog("zh")
         self._counts: dict[str, int] = {}  # 用户交互计数
 
+    @property
+    def CHECK_PROMPT(self) -> str:
+        return self.catalog.get("context.kimi_check_prompt")
+
     def track(self, user_id: str) -> str | None:
-        """记录一次交互，返回需要插入的上下文检查提示（如果有）
-
-        Args:
-            user_id: 用户标识
-
-        Returns:
-            str | None: 需要插入的检查提示，或 None
-        """
+        """记录一次交互，返回需要插入的上下文检查提示（如果有）"""
         count = self._counts.get(user_id, 0) + 1
         self._counts[user_id] = count
 
@@ -221,9 +203,10 @@ class ContextManager:
         warning_threshold: float | None = None,
         kimi_first_check: int | None = None,
         kimi_repeat_check: int | None = None,
+        catalog: PromptCatalog | None = None,
     ):
-        self.agent_monitor = AgentContextMonitor(max_tokens, warning_threshold)
-        self.kimi_tracker = KimiModeTracker()
+        self.agent_monitor = AgentContextMonitor(max_tokens, warning_threshold, catalog)
+        self.kimi_tracker = KimiModeTracker(catalog)
         if kimi_first_check is not None:
             self.kimi_tracker.FIRST_CHECK = kimi_first_check
         if kimi_repeat_check is not None:

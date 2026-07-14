@@ -12,6 +12,8 @@ from loguru import logger
 from src.agent.confirmation import UserConfirmation
 from src.agent.memory import ConversationMemory
 from src.agent.registry import ToolRegistry
+from src.i18n import load_catalog
+from src.i18n.catalog import PromptCatalog
 from src.llm.client import LLMClient
 
 
@@ -34,12 +36,14 @@ class Agent:
         memory: ConversationMemory,
         confirmation: UserConfirmation,
         max_iterations: int = 5,
+        catalog: PromptCatalog | None = None,
     ):
         self.llm = llm
         self.tools = tools
         self.memory = memory
         self.confirmation = confirmation
         self.max_iterations = max_iterations
+        self.catalog = catalog or load_catalog("zh")
 
     async def run(self, user_input: str, user_id: str) -> AgentResult:
         """执行 Agent 循环
@@ -95,12 +99,12 @@ class Agent:
                     tools=self.tools.get_schemas(),
                     tool_choice="none",
                 )
-                final_content = final_message.get("content") or "已执行多步操作，请查看上文结果。"
+                final_content = final_message.get("content") or self.catalog.get("agent.multi_step_summary")
                 self.memory.add_assistant(final_content)
                 return AgentResult(text=final_content)
 
         # 达到最大迭代次数
-        return AgentResult(text="处理次数过多，请简化您的请求后重试。")
+        return AgentResult(text=self.catalog.get("agent.iteration_exceeded"))
 
     async def _handle_confirmation(
         self, user_id: str, user_input: str, approval: Any
@@ -109,21 +113,26 @@ class Agent:
         if self.confirmation.is_approval(user_input):
             approval = self.confirmation.approve(user_id)
             if approval is None:
-                return AgentResult(text="操作已过期或不存在。")
+                return AgentResult(text=self.catalog.get("agent.operation_expired"))
             tool = self.tools.get(approval.tool_name)
             result = await tool.execute(user_id=user_id, **approval.arguments)
             # 把执行结果加入记忆，保持对话上下文
-            self.memory.add_assistant(f"已执行 {approval.tool_name}，结果：{result}")
+            self.memory.add_assistant(
+                self.catalog.get("agent.operation_executed", tool_name=approval.tool_name, result=result)
+            )
             return AgentResult(text=result)
 
         if self.confirmation.is_denial(user_input):
             self.confirmation.deny(user_id)
-            self.memory.add_assistant("用户取消了操作。")
-            return AgentResult(text="操作已取消。")
+            self.memory.add_assistant(self.catalog.get("agent.user_cancelled"))
+            return AgentResult(text=self.catalog.get("agent.operation_cancelled"))
 
         # 用户回复既不是确认也不是拒绝，继续询问
         return AgentResult(
-            text=f"请回复「确认」执行以下操作，或回复「取消」：\n{approval.description}"
+            text=self.catalog.get(
+                "agent.confirmation_required",
+                description=approval.description,
+            )
         )
 
     async def _handle_tool_call(
@@ -148,7 +157,10 @@ class Agent:
                 description=description,
             )
             return AgentResult(
-                text=f"即将执行：{description}\n请回复「确认」继续，或回复「取消」。",
+                text=self.catalog.get(
+                    "agent.confirmation_required",
+                    description=description,
+                ),
                 requires_confirmation=True,
                 pending_tool=tool_name,
             )
@@ -158,7 +170,7 @@ class Agent:
             result = await tool.execute(user_id=user_id, **arguments)
         except Exception as exc:
             logger.exception(f"工具 {tool_name} 执行失败")
-            result = f"工具执行失败：{exc}"
+            result = self.catalog.get("agent.tool_execution_failed", exc=exc)
 
         return AgentResult(text=result)
 

@@ -7,6 +7,8 @@ import json
 
 from pydantic import BaseModel
 
+from src.i18n import load_catalog
+from src.i18n.catalog import PromptCatalog
 from src.models.message import Command
 
 
@@ -23,8 +25,9 @@ class TaskPlanner:
     基于 LLM 判断任务复杂度，输出 PlanDecision。
     """
 
-    def __init__(self, llm_client):
+    def __init__(self, llm_client, catalog: PromptCatalog | None = None):
         self.llm = llm_client
+        self.catalog = catalog or load_catalog("zh")
 
     async def _ask_llm(self, prompt: str) -> str:
         """向 LLM 发送提示并获取原始字符串响应"""
@@ -32,9 +35,10 @@ class TaskPlanner:
 
     async def decide(self, cmd: Command) -> PlanDecision:
         """根据 Command 判断任务复杂度并返回决策"""
-        prompt = (
-            f"判断任务复杂度（simple/complex）：项目 {cmd.project}，任务：{cmd.task}。"
-            '只返回 JSON：{"complexity":"...","reason":"..."}'
+        prompt = self.catalog.get(
+            "planner.decide_prompt",
+            project=cmd.project,
+            task=cmd.task,
         )
         raw = await self._ask_llm(prompt)
         cleaned = raw.strip()
@@ -47,5 +51,8 @@ class TaskPlanner:
         try:
             data = json.loads(cleaned)
         except json.JSONDecodeError:
-            return PlanDecision(complexity="simple", reason="LLM 返回格式异常，按简单任务处理")
+            return PlanDecision(
+                complexity="simple",
+                reason=self.catalog.get("planner.fallback_reason"),
+            )
         return PlanDecision(**data)
