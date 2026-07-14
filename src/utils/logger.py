@@ -1,5 +1,6 @@
 import re
 import sys
+from pathlib import Path
 
 from loguru import logger
 
@@ -28,11 +29,16 @@ def _redact_message(message: str) -> str:
 def _sink_filter(record) -> bool:
     """loguru sink 过滤器，对消息进行脱敏"""
     record["message"] = _redact_message(record["message"])
-    if "exception" in record and record["exception"]:
+    if record.get("exception"):
+        # loguru 的 record["exception"] 是 RecordException(type, value, traceback) 或 None
         exc = record["exception"]
-        if hasattr(exc, "value") and exc.value:
-            exc_str = str(exc.value)
-            record["exception"] = type(exc)(_redact_message(exc_str))
+        if hasattr(exc, "value") and exc.value is not None:
+            exc_value = exc.value
+            # 脱敏异常构造参数后重建异常值，保持类型不变
+            redacted_args = tuple(
+                _redact_message(str(arg)) for arg in exc_value.args
+            ) if exc_value.args else ()
+            record["exception"] = exc._replace(value=type(exc_value)(*redacted_args))
     return True
 
 
@@ -40,6 +46,34 @@ def get_logger(name: str):
     return logger.bind(name=name)
 
 
-logger.remove()
-logger.add(sys.stderr, level="INFO", filter=_sink_filter)
-logger.add("logs/app.log", rotation="1 day", retention="7 days", filter=_sink_filter)
+def setup_loguru_sinks(
+    log_dir: Path,
+    level: str = "INFO",
+    rotation: str = "1 day",
+    retention: str = "7 days",
+) -> None:
+    """配置 loguru 的 stderr 与文件 sink
+
+    由 src.main.setup_logging 在加载配置后调用，避免模块级硬编码配置与主程序冲突。
+    """
+    logger.remove()
+    logger.add(
+        sys.stderr,
+        level=level.upper(),
+        format=(
+            "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | "
+            "<level>{level: <8}</level> | "
+            "<cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - "
+            "<level>{message}</level>"
+        ),
+        filter=_sink_filter,
+    )
+    log_dir.mkdir(exist_ok=True)
+    logger.add(
+        log_dir / "app.log",
+        level=level.upper(),
+        rotation=rotation,
+        retention=retention,
+        encoding="utf-8",
+        filter=_sink_filter,
+    )

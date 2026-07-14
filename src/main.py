@@ -24,6 +24,7 @@ from src.adapters.kimi_code import KimiCodeAdapter
 from src.config import Settings, load_config
 from src.core.orchestrator import AgentOrchestrator
 from src.models.message import IncomingMessage, OutgoingMessage
+from src.utils.logger import setup_loguru_sinks
 
 
 def parse_args() -> argparse.Namespace:
@@ -63,25 +64,11 @@ def setup_logging(cfg: Settings) -> None:
     if not isinstance(retention, str):
         retention = "7 days"
 
-    logger.remove()
-    logger.add(
-        sys.stderr,
-        level=level.upper(),
-        format=(
-            "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | "
-            "<level>{level: <8}</level> | "
-            "<cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - "
-            "<level>{message}</level>"
-        ),
-    )
-    log_dir = Path("logs")
-    log_dir.mkdir(exist_ok=True)
-    logger.add(
-        log_dir / "app.log",
-        level=level.upper(),
+    setup_loguru_sinks(
+        log_dir=Path("logs"),
+        level=level,
         rotation=rotation,
         retention=retention,
-        encoding="utf-8",
     )
 
 

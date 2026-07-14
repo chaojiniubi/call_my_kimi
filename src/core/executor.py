@@ -61,7 +61,9 @@ class Executor:
                 text=self.catalog.get("executor.project_not_found", project=cmd.project),
             )
         result = await self.ai.execute(
-            str(path), cmd.task, self.cfg.tools["kimi_code"].default_timeout
+            str(path),
+            cmd.task,
+            timeout=self.cfg.tools["kimi_code"].default_timeout,
         )
         try:
             diff = await self.git.diff(path)

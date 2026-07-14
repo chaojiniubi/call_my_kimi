@@ -147,10 +147,10 @@ Agent 会判断意图、选择工具、执行修改并返回结果。
 
 ```
 ├── src/
-│   ├── adapters/      # 外部服务适配器（飞书、Kimi Code CLI）
+│   ├── adapters/      # 外部服务适配器（飞书、Kimi Code CLI / Server）
 │   ├── agent/         # Agent 核心（记忆、工具注册表、上下文管理）
 │   ├── core/          # 业务编排（Orchestrator、Executor、State 等）
-│   ├── i18n/          # 多语言提示词目录（zh.md / en.md）
+│   ├── i18n/          # 多语言提示词目录（prompts/zh.md / prompts/en.md）
 │   ├── llm/           # LLM 调用封装（LiteLLM）
 │   ├── models/        # 数据模型
 │   ├── tools/         # 工具实现
@@ -178,7 +178,7 @@ pytest
 pytest -k "not trio"
 ```
 
-当前测试覆盖：128 passed。
+当前测试覆盖：141 passed。
 
 ### 主要文档
 
@@ -198,7 +198,7 @@ pytest -k "not trio"
 1. **Kimi Code CLI 需要先登录并配置默认模型**：在运行本服务的终端执行 `kimi`，使用 `/login` 登录或配置 `default_model`。
 2. **Kimi server 自动管理**：服务启动时会检测并拉起 `kimi server run --keep-alive --dangerous-bypass-auth`，退出时自动停止；默认只监听 `127.0.0.1:58627`。
 3. **workspace 路径**：服务只能访问 `config.yaml` 中 `security.workspace` 指定的目录及其子目录。
-4. **服务重启后飞书连接会重建**：历史会话已持久化到 `~/.call_my_kimi/kimi_history.json`，不会丢失。
+4. **服务重启后飞书连接会重建**：历史会话优先从 Kimi server 查询，本地 JSON（`~/.call_my_kimi/kimi_history.json`）作为持久化备份，不会丢失。
 
 ---
 

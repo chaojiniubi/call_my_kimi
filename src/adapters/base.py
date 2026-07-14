@@ -60,13 +60,20 @@ class CodeAssistantAdapter(ABC):
     """
 
     @abstractmethod
-    async def execute(self, project_path: str, task: str, timeout: int = 600) -> ExecutionResult:
+    async def execute(
+        self,
+        project_path: str,
+        task: str,
+        timeout: int = 600,
+        **kwargs,
+    ) -> ExecutionResult:
         """执行代码任务
 
         Args:
             project_path: 项目根目录路径
             task: 任务描述字符串
             timeout: 超时时间（秒），默认 600
+            **kwargs: 各实现类特有的扩展参数（如 session_id、mode_flags 等）
 
         Returns:
             ExecutionResult: 包含 stdout、stderr、exit_code 的执行结果

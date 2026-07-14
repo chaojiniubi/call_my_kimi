@@ -7,6 +7,7 @@ from src.core.git import GitOperator
 from src.core.state import StateManager
 from src.i18n import load_catalog
 from src.i18n.catalog import PromptCatalog
+from src.utils.security import resolve_workspace_path, SecurityError
 
 
 class GitPushTool(Tool):
@@ -70,6 +71,14 @@ class GitPushTool(Tool):
     def _resolve_path(self, user_id: str, project: str) -> Path | None:
         """解析项目路径"""
         if project:
-            return self.workspace / project
+            try:
+                return resolve_workspace_path(str(self.workspace), project)
+            except SecurityError:
+                return None
         last = self.state.get_last_project(user_id)
-        return Path(last) if last else None
+        if not last:
+            return None
+        try:
+            return resolve_workspace_path(str(self.workspace), last)
+        except SecurityError:
+            return None

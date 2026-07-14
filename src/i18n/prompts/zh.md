@@ -22,14 +22,6 @@
    - 进入后用户可发送'kimi指令'查看所有可用操作。
    - 用户回复'退出kimi code'时退出该模式。
 
-# orchestrator.detect_kimi_intent_prompt
-
-判断用户是否想要直接进入 Kimi Code 直连模式（即绕过主 Agent，直接与 kimi CLI 交互）。
-用户可能的说法包括："我要直接跟 kimi 说"、"直连 kimi"、"进入 kimi 模式"、"用 kimi 改代码"等。
-请仅回答 true 或 false，不要解释。
-
-用户输入：{user_input}
-
 # orchestrator.generic_error
 
 服务内部错误，请稍后重试。
@@ -126,6 +118,11 @@ Kimi Code 未返回输出。
 
 切换会话失败：{exc}
 
+# orchestrator.kimi_switch_session_not_found
+
+切换失败：会话「{preview}」在 Kimi server 上已失效或被清理。
+请重新发送「切换会话」查看当前可用的历史会话。
+
 # orchestrator.kimi_switch_success
 
 [系统] 已切换到历史会话：{preview}
@@ -134,6 +131,10 @@ Kimi Code 未返回输出。
 # orchestrator.session_state_error
 
 会话状态异常，请重新进入 Kimi 模式。
+
+# orchestrator.kimi_no_session
+
+未找到当前 Kimi 会话，请重新进入 Kimi 直连模式。
 
 # orchestrator.kimi_media_only_prompt
 

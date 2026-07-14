@@ -282,8 +282,8 @@ class KimiServerClient:
 
         try:
             if session_id:
-                # 复用会话时，更新 profile 以应用最新模式
-                await self.update_profile(session_id, agent_config=mode_flags)
+                # 复用会话时，模式通过 submit_prompt 的 mode_overrides 临时覆盖，
+                # 避免 update_profile 对某些历史会话返回 "Session was not found"
                 info = KimiSessionInfo(session_id=session_id, status="idle", cwd=project_path)
             else:
                 info = await self.create_session(
@@ -296,7 +296,7 @@ class KimiServerClient:
             before_messages = await self.list_messages(info.session_id)
             last_before_id = before_messages[0]["id"] if before_messages else None
 
-            await self.submit_prompt(info.session_id, task)
+            await self.submit_prompt(info.session_id, task, mode_overrides=mode_flags)
 
             # 轮询直到完成或需要人工介入
             deadline = asyncio.get_event_loop().time() + timeout

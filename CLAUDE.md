@@ -12,7 +12,7 @@
 ```
 手机飞书私聊 → 飞书开放平台 → WebSocket 长连接 → 本地 Agent
                                                      ↓
-                    解析命令 → LLM 判断复杂度 → 调用 Kimi Code → 飞书回复
+                    解析命令 → LLM 判断/选择工具 → 调用 Kimi Code → 飞书回复
 ```
 
 核心组件：
@@ -20,7 +20,9 @@
 | 组件 | 职责 |
 |---|---|
 | `FeishuAdapter` | 飞书 WebSocket 接收/发送消息 |
-| `KimiCodeAdapter` | 调用 `kimi` CLI 执行代码修改 |
+| `KimiCodeAdapter` | 通过 Kimi Code Server REST API 执行代码任务 |
+| `KimiServerClient` | Kimi Code Server REST API 客户端 |
+| `KimiServerManager` | 启动/停止本地 Kimi Code Server 进程 |
 | `AgentOrchestrator` | 编排 Agent、工具、状态、LLM |
 | `LLMClient` | 基于 LiteLLM 统一调用 LLM |
 | `CommandParser` | 从自然语言提取项目名与任务 |
@@ -28,6 +30,12 @@
 | `Executor` | 编排执行流程 |
 | `GitOperator` | 执行 `git status` / `git diff` / `git push` |
 | `StateManager` | 管理用户 pending 计划和最近项目 |
+| `Agent` | 轻量 ReAct 工具调用循环 |
+| `ToolRegistry` | 工具注册与执行 |
+| `ConversationMemory` | 单用户 LLM 对话历史 |
+| `UserConfirmation` | 危险操作确认管理 |
+| `PromptCatalog` | 多语言提示词目录 |
+| `ContextManager` | 上下文监控、预警与压缩 |
 
 ## 文档目录
 
@@ -36,6 +44,7 @@
 - [设计总览](docs/design/overview.md) — 需求摘要、核心能力、安全设计、扩展性
 - [架构设计](docs/design/architecture.md) — 组件职责、数据流、执行策略、错误处理
 - [Kimi 直连模式功能说明](docs/design/kimi-direct-mode.md) — 数字序号选择、图片/视频支持、临时文件清理
+- [Kimi 直连模式会话管理](docs/design/kimi-session-management.md) — 新建/切换/恢复 Kimi 会话，历史会话持久化
 
 ### 开发
 
@@ -66,7 +75,10 @@
 - [src/core/](src/core/) — 解析、规划、执行、Git、状态管理
 - [src/llm/](src/llm/) — LLM 客户端
 - [src/models/](src/models/) — 数据模型
+- [src/agent/](src/agent/) — ReAct Agent + 工具注册 + 记忆 + 确认
+- [src/tools/](src/tools/) — 工具实现
 - [src/utils/](src/utils/) — 工具函数
+- [src/i18n/](src/i18n/) — 多语言提示词目录（`prompts/zh.md` / `prompts/en.md`）
 
 ## 快速导航
 
@@ -84,5 +96,6 @@
 3. 调用 Kimi Code CLI 前，按需读取 [kimi-code skill](skills/kimi-code.md)
 4. 调用 OS 级工具前，按需读取 [os-commands skill](skills/os-commands.md)
 5. 修改配置模型：同步更新 [config.yaml.example](config.yaml.example)
-5. 设计文档更新在 `docs/design/` 下维护，初版历史保留在 `docs/superpowers/`
-6. 文档超过 150 行时按模块拆分，并更新本文档的导航链接
+6. 新增或修改用户可见文案 / LLM 提示词 / 命令关键词时，同步更新 `src/i18n/prompts/zh.md` 与 `src/i18n/prompts/en.md` 中相同 key
+7. 设计文档更新在 `docs/design/` 下维护，初版历史保留在 `docs/superpowers/`
+8. 文档超过 150 行时按模块拆分，并更新本文档的导航链接

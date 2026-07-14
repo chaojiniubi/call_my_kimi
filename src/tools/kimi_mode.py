@@ -60,7 +60,10 @@ class EnterKimiModeTool(Tool):
                 for p in self.workspace.iterdir()
                 if p.is_dir() and not p.name.startswith(".")
             )
-            projects_text = "\n".join(f"• {name}" for name in available) or self.catalog.get("tools.list_projects.empty")
+            projects_text = (
+                "\n".join(f"• {name}" for name in available)
+                or self.catalog.get("tools.list_projects.empty")
+            )
             return self.catalog.get(
                 "tools.enter_kimi_mode.project_not_found",
                 project=project,

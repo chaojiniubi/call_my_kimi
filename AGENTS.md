@@ -14,7 +14,7 @@
 ```
 手机飞书私聊 → 飞书开放平台 → WebSocket 长连接 → 本地 Agent
                                                      ↓
-                    解析命令 → LLM 判断/选择工具 → 调用 Kimi Code → 飞书回复
+                    解析命令 → LLM 判断/选择工具 → 调用 Kimi Code Server → 飞书回复
 ```
 
 核心组件：
@@ -22,7 +22,9 @@
 | 组件 | 职责 |
 |---|---|
 | `FeishuAdapter` | 飞书 WebSocket 接收/发送消息，白名单校验，媒体下载 |
-| `KimiCodeAdapter` | 调用 `kimi` CLI 执行代码任务，解析 stream-json 输出 |
+| `KimiCodeAdapter` | 通过 Kimi Code Server REST API 执行代码任务 |
+| `KimiServerClient` | Kimi Code Server REST API 客户端 |
+| `KimiServerManager` | 启动/停止本地 Kimi Code Server 进程 |
 | `AgentOrchestrator` | 编排 Agent、工具、状态、LLM，处理两种模式切换 |
 | `LLMClient` | 基于 LiteLLM 统一调用 LLM（ask/chat/chat_with_tools） |
 | `CommandParser` | 从自然语言提取项目名与任务 |
@@ -34,7 +36,8 @@
 | `ToolRegistry` | 工具注册与执行 |
 | `ConversationMemory` | 单用户 LLM 对话历史 |
 | `UserConfirmation` | 危险操作确认管理 |
-| `PromptCatalog` | 多语言提示词目录（`src/i18n/`），按语言维护 Markdown 文件 |
+| `PromptCatalog` | 多语言提示词目录（`src/i18n/prompts/`），按语言维护 Markdown 文件 |
+| `ContextManager` | 上下文监控、预警与压缩 |
 
 ## 文档目录
 
@@ -44,6 +47,7 @@
 - [架构设计](docs/design/architecture.md) — 组件职责、数据流、执行策略、错误处理
 - [Kimi 直连模式功能说明](docs/design/kimi-direct-mode.md) — 数字序号选择、图片/视频支持、临时文件清理
 - [Kimi 直连模式会话管理](docs/design/kimi-session-management.md) — 新建/切换/恢复 Kimi 会话，历史会话持久化
+- [上下文管理功能](docs/design/context-management.md) — 上下文监控、预警、压缩功能说明
 
 ### 开发
 
@@ -75,9 +79,9 @@
 - [src/llm/](src/llm/) — LLM 客户端
 - [src/models/](src/models/) — 数据模型
 - [src/agent/](src/agent/) — ReAct Agent + 工具注册 + 记忆 + 确认
-- [src/tools/](src/tools/) — 工具实现（8 个工具）
+- [src/tools/](src/tools/) — 工具实现（含 OS 工具、上下文工具、Git 工具、Kimi 工具等约 18 个）
 - [src/utils/](src/utils/) — 日志 + 安全工具
-- [src/i18n/](src/i18n/) — 多语言提示词目录（`zh.md` / `en.md`）
+- [src/i18n/](src/i18n/) — 多语言提示词目录（`prompts/zh.md` / `prompts/en.md`）
 
 ## 快速导航
 

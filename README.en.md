@@ -146,10 +146,10 @@ Bot: [System] Switched to historical session: Help me add a hello world script
 
 ```
 ├── src/
-│   ├── adapters/      # External service adapters (Feishu, Kimi Code CLI)
+│   ├── adapters/      # External service adapters (Feishu, Kimi Code CLI / Server)
 │   ├── agent/         # Agent core (memory, tool registry, context management)
 │   ├── core/          # Business orchestration (Orchestrator, Executor, State, etc.)
-│   ├── i18n/          # Multi-language prompt catalog (zh.md / en.md)
+│   ├── i18n/          # Multi-language prompt catalog (prompts/zh.md / prompts/en.md)
 │   ├── llm/           # LLM call wrapper (LiteLLM)
 │   ├── models/        # Data models
 │   ├── tools/         # Tool implementations
@@ -178,7 +178,7 @@ pytest
 pytest -k "not trio"
 ```
 
-Current test coverage: 128 passed.
+Current test coverage: 141 passed.
 
 ### Main Documents
 
@@ -198,7 +198,7 @@ Current test coverage: 128 passed.
 1. **Kimi Code CLI needs to be logged in and configured with a default model first**: run `kimi` in the terminal where this service runs, use `/login` to log in or configure `default_model`.
 2. **Kimi server auto-management**: The service detects and starts `kimi server run --keep-alive --dangerous-bypass-auth` on startup, and stops it on exit; by default it only listens on `127.0.0.1:58627`.
 3. **workspace path**: The service can only access the directory and subdirectories specified by `security.workspace` in `config.yaml`.
-4. **Service restart rebuilds Feishu connection**: Historical sessions are persisted to `~/.call_my_kimi/kimi_history.json` and will not be lost.
+4. **Service restart rebuilds Feishu connection**: Historical sessions are queried from the Kimi server first; the local JSON file (`~/.call_my_kimi/kimi_history.json`) serves as a persistent backup and will not be lost.
 
 ---
 

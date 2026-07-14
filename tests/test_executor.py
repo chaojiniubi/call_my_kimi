@@ -52,7 +52,7 @@ async def test_run_calls_ai_execute(executor, mock_ai, monkeypatch, tmp_path):
     cmd = Command(project="demo", task="refactor", user_id="u1")
     msg = await executor.run(cmd)
     mock_ai.execute.assert_awaited_once_with(
-        str(tmp_path / "demo"), "refactor", 600
+        str(tmp_path / "demo"), "refactor", timeout=600
     )
     assert isinstance(msg, OutgoingMessage)
     assert msg.user_id == "u1"

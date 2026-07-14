@@ -20,7 +20,6 @@ from src.core.kimi_commands import KimiCommandAction, KimiCommandHandler
 from src.core.state import KimiSession, StateManager
 from src.llm.client import LLMClient
 from src.models.message import IncomingMessage, OutgoingMessage
-from src.utils.security import is_safe_path
 from src.tools import (
     ContextClearTool,
     ContextCompactTool,
@@ -73,7 +72,11 @@ class AgentOrchestrator:
         self._kimi_session_switch_choices: dict[str, list[Any]] = {}  # user_id -> 切换候选会话条目列表
         self._kimi_project_choices: dict[str, list[str]] = {}
 
-    def _build_registry(self, monitor: ContextManager | None = None, memory: ConversationMemory | None = None) -> ToolRegistry:
+    def _build_registry(
+        self,
+        monitor: ContextManager | None = None,
+        memory: ConversationMemory | None = None,
+    ) -> ToolRegistry:
         """构建并注册所有工具"""
         registry = ToolRegistry()
         workspace = self.cfg.security.workspace
@@ -210,21 +213,6 @@ class AgentOrchestrator:
                 user_id=user_id,
                 text=f"{warning_msg}{self.catalog.get('orchestrator.agent_failed', exc=exc)}",
             )
-
-    async def _detect_enter_intent(self, text: str) -> bool:
-        """用 LLM 判断用户是否想进入 Kimi 直连模式"""
-        prompt = self.catalog.get("orchestrator.detect_kimi_intent_prompt", user_input=text)
-        try:
-            raw = (await self.llm.ask(prompt)).strip()
-            logger.debug("进入意图识别: text={}, raw={!r}", text, raw)
-            cleaned = raw.lower().strip(".。!！?？")
-            # 只要模型明确返回 true（允许少量标点）就进入
-            result = cleaned == "true" or ("true" in cleaned and "false" not in cleaned)
-            logger.info("进入意图识别结果: text={}, result={}", text, result)
-            return result
-        except Exception as exc:
-            logger.warning("进入意图识别异常: {}", exc)
-            return False
 
     def _is_direct_kimi_request(self, text: str) -> bool:
         """通过关键词判断用户是否想进入 Kimi 直连模式
@@ -553,6 +541,12 @@ class AgentOrchestrator:
         session = self.state.get_kimi_session(user_id)
         choices: list[dict[str, Any]] = self._kimi_session_switch_choices.pop(user_id, [])
 
+        if session is None:
+            return OutgoingMessage(
+                user_id=user_id,
+                text=self.catalog.get("orchestrator.kimi_no_session"),
+            )
+
         if self._detect_cancel_switch_intent(text):
             return OutgoingMessage(
                 user_id=user_id,
@@ -581,11 +575,21 @@ class AgentOrchestrator:
         self._save_kimi_session_id(user_id, session, result)
 
         if result.exit_code != 0:
+            error_text = result.stderr or result.stdout or self.catalog.get("orchestrator.unknown_error")
+            # 会话在 server 端已失效（如被清理或 workspace 不一致）
+            if error_text and "was not found" in error_text.lower():
+                return OutgoingMessage(
+                    user_id=user_id,
+                    text=self.catalog.get(
+                        "orchestrator.kimi_switch_session_not_found",
+                        preview=preview,
+                    ),
+                )
             return OutgoingMessage(
                 user_id=user_id,
                 text=self.catalog.get(
                     "orchestrator.kimi_switch_failed",
-                    exc=result.stderr or result.stdout or self.catalog.get("orchestrator.unknown_error"),
+                    exc=error_text,
                 ),
             )
         return OutgoingMessage(
@@ -634,10 +638,10 @@ class AgentOrchestrator:
 
     def _format_relative_time(self, ts: float) -> str:
         """将时间戳格式化为相对时间"""
-        from datetime import datetime, timedelta
+        from datetime import datetime, timedelta, timezone
 
-        now = datetime.now()
-        dt = datetime.fromtimestamp(ts)
+        now = datetime.now(timezone.utc)
+        dt = datetime.fromtimestamp(ts, tz=timezone.utc)
         delta = now - dt
 
         if delta < timedelta(seconds=30):
@@ -663,6 +667,12 @@ class AgentOrchestrator:
         msg: IncomingMessage,
     ) -> OutgoingMessage:
         """将用户消息转发给 Kimi Code CLI"""
+        if session is None:
+            return OutgoingMessage(
+                user_id=user_id,
+                text=self.catalog.get("orchestrator.kimi_no_session"),
+            )
+
         prompt = self._build_kimi_prompt(msg)
         if not prompt:
             return OutgoingMessage(
@@ -670,7 +680,7 @@ class AgentOrchestrator:
                 text=self.catalog.get("orchestrator.empty_prompt"),
             )
 
-        session_id = session.session_id if session else None
+        session_id = session.session_id
         result = await self._execute_kimi_prompt(
             session.project_path,
             prompt,

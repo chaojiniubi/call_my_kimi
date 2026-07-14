@@ -5,12 +5,12 @@
 ```
 手机飞书私聊 → 飞书开放平台 → WebSocket 长连接 → 本地 Agent
                                                      ↓
-                    解析命令 → LLM 判断复杂度 → 调用 Kimi Code → 飞书回复
+                    解析命令 → LLM 判断/选择工具 → 调用 Kimi Code → 飞书回复
 ```
 
 采用本地常驻服务 + 飞书 WebSocket 长连接，无需公网 IP 或内网穿透。
 
-支持 Kimi 直连模式：用户表达「直接跟 Kimi 说」意图后，Agent 进入挂机状态，消息直接转发给 Kimi Code CLI。
+支持 Kimi 直连模式：用户表达「直接跟 Kimi 说」意图后，Agent 进入挂机状态，消息直接转发给 Kimi Code Server。
 
 ## 核心组件
 
@@ -19,7 +19,9 @@
 | `PlatformAdapter` | `src/adapters/base.py` | 平台抽象接口 |
 | `FeishuAdapter` | `src/adapters/feishu.py` | 飞书 WebSocket 接收/发送消息 |
 | `CodeAssistantAdapter` | `src/adapters/base.py` | AI 工具抽象接口 |
-| `KimiCodeAdapter` | `src/adapters/kimi_code.py` | 调用 `kimi` CLI |
+| `KimiCodeAdapter` | `src/adapters/kimi_code.py` | 通过 Kimi Code Server REST API 执行代码任务 |
+| `KimiServerClient` | `src/adapters/kimi_server_client.py` | Kimi Code Server REST API 客户端 |
+| `KimiServerManager` | `src/adapters/kimi_server_manager.py` | 启动/停止本地 Kimi Code Server 进程 |
 | `LLMClient` | `src/llm/client.py` | 基于 LiteLLM 统一调用 LLM |
 | `CommandParser` | `src/core/parser.py` | 从自然语言提取项目名与任务 |
 | `TaskPlanner` | `src/core/planner.py` | 调用 LLM 判断任务复杂度 |
@@ -31,6 +33,8 @@
 | `ToolRegistry` | `src/agent/registry.py` | 工具注册与执行 |
 | `ConversationMemory` | `src/agent/memory.py` | 单用户 LLM 对话历史 |
 | `UserConfirmation` | `src/agent/confirmation.py` | 危险操作确认管理 |
+| `PromptCatalog` | `src/i18n/catalog.py` | 多语言提示词目录 |
+| `ContextManager` | `src/agent/context_manager.py` | 上下文监控、预警与压缩 |
 
 ## 数据流
 
@@ -41,7 +45,7 @@
    - 已在 Kimi 直连模式 → 直接转发给 `KimiCodeAdapter`。
    - 等待项目选择 → 解析项目名并进入模式。
    - 其他 → 由 `Agent` 根据意图选择工具执行。
-3. `KimiCodeAdapter` 在目标目录执行 `kimi` CLI。
+3. `KimiCodeAdapter` 通过本地 Kimi Code Server REST API 在目标目录执行代码任务。
 4. `GitOperator` 收集 `git diff`、exit code、输出。
 5. `MessageFormatter` 格式化结果并私聊回复。
 6. 用户回复「推送」时，`GitOperator.push` 并通知结果。
@@ -50,7 +54,7 @@
 
 1. `FeishuAdapter` 接收文本/图片/视频/文件消息，下载媒体到 `workspace/temp_file/<user_id>/`。
 2. `AgentOrchestrator._handle_kimi_mode()` 拼接文字与 `@path` 媒体引用。
-3. `KimiCodeAdapter.execute_prompt()` 执行并解析 stream-json 输出。
+3. `KimiCodeAdapter.execute_prompt()` 调用 Kimi Code Server REST API。
 4. 结果回传飞书；退出模式时清理临时媒体目录。
 
 ## 执行策略
@@ -63,6 +67,10 @@
 - 改代码：`execute_task`
 - 查 Git 状态：`git_status`
 - 推送：`git_push`（危险操作，需用户确认）
+- 文件/目录读写：`file_read`、`file_write`、`file_delete`、`directory_create`、`directory_delete`、`list_directory`
+- 搜索/命令：`grep_files`、`run_command`
+- 上下文管理：`context_status`、`context_compact`、`context_clear`
+- 进入 Kimi 直连模式：`enter_kimi_mode`
 - 问候/帮助：`help_info`
 - 查看版本：`kimi_version`
 

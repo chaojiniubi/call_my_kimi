@@ -22,14 +22,6 @@ Rules:
    - After entering, the user can send "kimi commands" to see all available actions.
    - The user exits this mode by saying "exit kimi code".
 
-# orchestrator.detect_kimi_intent_prompt
-
-Determine whether the user wants to enter Kimi Code direct mode (bypassing the main agent and interacting directly with the kimi CLI).
-Possible phrases include: "I want to talk to kimi directly", "direct to kimi", "enter kimi mode", "use kimi to edit code", etc.
-Answer only true or false, no explanation.
-
-User input: {user_input}
-
 # orchestrator.generic_error
 
 Internal service error, please try again later.
@@ -126,6 +118,11 @@ Invalid selection, switch cancelled. Continuing the current session.
 
 Failed to switch session: {exc}
 
+# orchestrator.kimi_switch_session_not_found
+
+Switch failed: session "{preview}" is no longer available on the Kimi server.
+Please send "switch session" again to see the currently available historical sessions.
+
 # orchestrator.kimi_switch_success
 
 [System] Switched to historical session: {preview}
@@ -134,6 +131,10 @@ You can continue sending messages now.
 # orchestrator.session_state_error
 
 Session state abnormal, please re-enter Kimi mode.
+
+# orchestrator.kimi_no_session
+
+No active Kimi session found. Please re-enter Kimi direct mode.
 
 # orchestrator.kimi_media_only_prompt
 

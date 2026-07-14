@@ -165,14 +165,16 @@ class KimiCommandHandler:
         if session is None:
             return self._not_in_kimi_mode()
         session.thinking_mode = thinking_mode
-        return self._status_result(session, self.catalog.get("commands.kimi.status_thinking_name", default="思考模式"), thinking_mode)
+        name = self.catalog.get("commands.kimi.status_thinking_name", default="思考模式")
+        return self._status_result(session, name, thinking_mode)
 
     def _toggle_plan(self, user_id: str, plan_mode: bool) -> KimiCommandResult:
         session = self._require_session(user_id)
         if session is None:
             return self._not_in_kimi_mode()
         session.plan_mode = plan_mode
-        return self._status_result(session, self.catalog.get("commands.kimi.status_plan_name", default="计划模式"), plan_mode)
+        name = self.catalog.get("commands.kimi.status_plan_name", default="计划模式")
+        return self._status_result(session, name, plan_mode)
 
     def _toggle_yolo(self, user_id: str, yolo_mode: bool) -> KimiCommandResult:
         session = self._require_session(user_id)
@@ -181,7 +183,8 @@ class KimiCommandHandler:
         session.yolo_mode = yolo_mode
         if yolo_mode:
             session.auto_mode = False
-        return self._status_result(session, self.catalog.get("commands.kimi.status_yolo_name", default="YOLO 模式"), yolo_mode)
+        name = self.catalog.get("commands.kimi.status_yolo_name", default="YOLO 模式")
+        return self._status_result(session, name, yolo_mode)
 
     def _toggle_auto(self, user_id: str, auto_mode: bool) -> KimiCommandResult:
         session = self._require_session(user_id)
@@ -190,7 +193,8 @@ class KimiCommandHandler:
         session.auto_mode = auto_mode
         if auto_mode:
             session.yolo_mode = False
-        return self._status_result(session, self.catalog.get("commands.kimi.status_auto_name", default="Auto 模式"), auto_mode)
+        name = self.catalog.get("commands.kimi.status_auto_name", default="Auto 模式")
+        return self._status_result(session, name, auto_mode)
 
     def _status_result(self, session: "KimiSession", name: str, value: bool) -> KimiCommandResult:
         status = self._build_status_line(session)
