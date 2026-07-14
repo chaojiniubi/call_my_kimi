@@ -375,17 +375,21 @@ class AgentOrchestrator:
     def _enter_kimi_mode(self, user_id: str, project: str) -> None:
         """进入 Kimi 直连模式
 
+        默认开启 YOLO 模式；
         默认使用 --continue 继续当前项目上一个会话；
         如果没有上一个会话，Kimi 会自动新建。
         """
         project_path = str(Path(self.cfg.security.workspace) / project)
         self.state.set_kimi_session(user_id, project, project_path, session_id=None)
+        session = self.state.get_kimi_session(user_id)
+        if session:
+            session.yolo_mode = True
 
     def _build_kimi_enter_message(self, project: str) -> str:
         """构建进入 Kimi 直连模式的提示文本"""
         return (
             f"[系统] 已进入 Kimi 直连模式，项目：{project}。\n"
-            f"服务会调用 kimi 命令转发你的消息。\n"
+            f"默认已开启 YOLO 模式（自动批准普通工具调用）。\n"
             f"发送「kimi指令」查看当前支持的功能。\n"
             f"默认继续该项目上一个会话；发送「新建会话」可新建；\n"
             f"发送「切换会话」可查看/切换历史会话；\n"
@@ -510,7 +514,16 @@ class AgentOrchestrator:
 
         # 切换/查看历史会话
         if cmd_result.action == KimiCommandAction.SWITCH_SESSION:
-            return self._ask_session_switch(user_id, session)
+            return await self._ask_session_switch(user_id, session)
+
+        # 模式切换（思考 / 计划 / YOLO / Auto）
+        if cmd_result.action in (
+            KimiCommandAction.TOGGLE_THINKING,
+            KimiCommandAction.TOGGLE_PLAN,
+            KimiCommandAction.TOGGLE_YOLO,
+            KimiCommandAction.TOGGLE_AUTO,
+        ):
+            return OutgoingMessage(user_id=user_id, text=cmd_result.message)
 
         # 普通消息：转发给当前 Kimi 会话
         return await self._forward_to_kimi(user_id, session, msg)
@@ -541,11 +554,12 @@ class AgentOrchestrator:
             ),
         )
 
-    def _ask_session_switch(self, user_id: str, session) -> OutgoingMessage:
-        """询问用户要切换到哪个历史会话"""
-        from src.core.state import KimiHistoryItem
+    async def _ask_session_switch(self, user_id: str, session) -> OutgoingMessage:
+        """询问用户要切换到哪个历史会话
 
-        history: list[KimiHistoryItem] = self.state.get_kimi_history(user_id, session.project)
+        优先从 Kimi server 的会话列表中查询，回退到本地历史记录。
+        """
+        history = await self._fetch_kimi_sessions_for_project(session.project_path)
         if not history:
             return OutgoingMessage(
                 user_id=user_id,
@@ -556,12 +570,14 @@ class AgentOrchestrator:
         self._kimi_pending_session_switch.add(user_id)
         self._kimi_session_switch_choices[user_id] = history
 
-        # 展示最近 5 个，最新的在最上面
-        recent = history[-5:]
+        # 展示最近 5 个，server 返回的列表已按更新时间倒序
+        recent = history[:5]
         lines = []
-        for i, item in enumerate(reversed(recent), 1):
-            time_str = self._format_relative_time(item.updated_at)
-            lines.append(f"{i}. {item.preview}  ·  {time_str}")
+        for i, item in enumerate(recent, 1):
+            preview = self._make_session_preview(item.get("last_prompt", ""))
+            updated_at = item.get("updated_at", "")
+            time_str = self._parse_session_time(updated_at)
+            lines.append(f"{i}. {preview}  ·  {time_str}")
 
         return OutgoingMessage(
             user_id=user_id,
@@ -574,13 +590,24 @@ class AgentOrchestrator:
             ),
         )
 
+    async def _fetch_kimi_sessions_for_project(
+        self, project_path: str
+    ) -> list[dict[str, Any]]:
+        """从 Kimi server 获取指定项目的会话列表"""
+        if not isinstance(self.ai, KimiCodeAdapter):
+            return []
+        try:
+            await self.ai._ensure_server()
+            return await self.ai._client.list_sessions_for_project(project_path, limit=10)
+        except Exception as exc:
+            logger.warning("从 Kimi server 获取会话列表失败：{}", exc)
+            return []
+
     async def _handle_session_switch_choice(self, user_id: str, text: str) -> OutgoingMessage:
         """处理用户选择的切换目标"""
-        from src.core.state import KimiHistoryItem
-
         self._kimi_pending_session_switch.discard(user_id)
         session = self.state.get_kimi_session(user_id)
-        choices: list[KimiHistoryItem] = self._kimi_session_switch_choices.pop(user_id, [])
+        choices: list[dict[str, Any]] = self._kimi_session_switch_choices.pop(user_id, [])
 
         if self._detect_cancel_switch_intent(text):
             return OutgoingMessage(
@@ -595,7 +622,8 @@ class AgentOrchestrator:
                 text="未识别到有效选择，已取消切换。继续当前会话。",
             )
 
-        target_sid = target.session_id
+        target_sid = target.get("id")
+        preview = self._make_session_preview(target.get("last_prompt", ""))
         # 切换到目标 session，使用占位 prompt 确认会话可访问
         if session:
             session.session_id = target_sid
@@ -616,14 +644,14 @@ class AgentOrchestrator:
         return OutgoingMessage(
             user_id=user_id,
             text=(
-                f"[系统] 已切换到历史会话：{target.preview}\n"
+                f"[系统] 已切换到历史会话：{preview}\n"
                 f"现在可以继续发送消息了。"
             ),
         )
 
     def _resolve_session_switch_choice(
-        self, text: str, choices: list
-    ) -> Any | None:
+        self, text: str, choices: list[dict[str, Any]]
+    ) -> dict[str, Any] | None:
         """解析用户输入为历史会话条目
 
         支持：
@@ -636,12 +664,27 @@ class AgentOrchestrator:
         # 数字序号
         if normalized.isdigit():
             idx = int(normalized) - 1
-            recent = list(reversed(choices[-5:]))
+            recent = choices[:5]
             if 0 <= idx < len(recent):
                 return recent[idx]
             return None
 
         return None
+
+    @staticmethod
+    def _parse_session_time(updated_at: str | None) -> str:
+        """解析会话更新时间字符串为相对时间"""
+        from datetime import datetime, timezone
+
+        if not updated_at:
+            return "未知时间"
+        try:
+            # 处理 ISO 8601 格式，如 2026-07-14T04:38:19.048Z
+            dt = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
+            dt = dt.astimezone(timezone.utc)
+            return AgentOrchestrator._format_relative_time(dt.timestamp())
+        except Exception:
+            return "未知时间"
 
     @staticmethod
     def _format_relative_time(ts: float) -> str:
@@ -717,26 +760,24 @@ class AgentOrchestrator:
     ):
         """调用 Kimi Code Adapter 执行 prompt
 
-        如果传入 session，会根据 session 上的模式标志自动追加
-        --yolo / --plan / --auto 并决定是否展示完整思考过程。
+        如果传入 session，会根据 session 上的模式标志构造 KimiModeFlags。
         """
-        mode_flags = None
+        mode_flags = KimiModeFlags()
         thinking_mode = False
         if isinstance(session, KimiSession):
             mode_flags = KimiModeFlags(
-                yolo=session.yolo_mode,
+                thinking=session.thinking_mode,
                 plan=session.plan_mode,
                 auto=session.auto_mode,
+                yolo=session.yolo_mode,
             )
             thinking_mode = session.thinking_mode
 
         logger.info(
             "Kimi 调用: project_path={}, session_id={}, use_continue={}, "
-            "plan={}, auto={}, thinking={}, prompt={!r}",
+            "mode_flags={}, prompt={!r}",
             project_path, session_id, use_continue,
-            mode_flags.plan if mode_flags else False,
-            mode_flags.auto if mode_flags else False,
-            thinking_mode, prompt,
+            mode_flags, prompt,
         )
         if isinstance(self.ai, KimiCodeAdapter):
             return await self.ai.execute_prompt(
@@ -746,10 +787,7 @@ class AgentOrchestrator:
                 mode_flags=mode_flags,
                 thinking_mode=thinking_mode,
             )
-        return await self.ai.execute(
-            project_path, prompt,
-            mode_flags=mode_flags,
-        )
+        return await self.ai.execute(project_path, prompt)
 
     def _save_kimi_session_id(
         self, user_id: str, session, result, preview: str = ""

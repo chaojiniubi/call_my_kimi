@@ -68,6 +68,7 @@ class FeishuAdapter(PlatformAdapter):
         self.handler = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._client = Client.builder().app_id(self.app_id).app_secret(self.app_secret).build()
+        self._ws_client: WebsocketClient | None = None
 
     async def start(self, handler: callable) -> None:
         """启动 WebSocket 客户端并监听消息
@@ -82,10 +83,10 @@ class FeishuAdapter(PlatformAdapter):
             .register_p2_im_message_receive_v1(self._on_event)
             .build()
         )
-        client = WebsocketClient(self.app_id, self.app_secret, event_handler=event_handler)
+        self._ws_client = WebsocketClient(self.app_id, self.app_secret, event_handler=event_handler)
         # Lark 的 WebSocket 客户端内部自行管理事件循环，需在独立线程中启动，
         # 避免与主 asyncio 事件循环冲突。
-        await asyncio.to_thread(client.start)
+        await asyncio.to_thread(self._ws_client.start)
 
     def _user_temp_dir(self, user_id: str) -> Path:
         """返回该用户的临时媒体目录"""
@@ -360,3 +361,24 @@ class FeishuAdapter(PlatformAdapter):
                 if attempt < self.MAX_RETRIES:
                     time.sleep(self.RETRY_DELAY)
         return False
+
+    async def stop(self) -> None:
+        """停止 WebSocket 客户端
+
+        如果当前飞书 SDK 支持主动停止，则调用 stop()；否则仅记录警告，
+        等待连接超时或进程退出。
+        """
+        if self._ws_client is None:
+            return
+        try:
+            if hasattr(self._ws_client, "stop"):
+                # 部分 Lark SDK 版本提供 stop 方法
+                await asyncio.to_thread(self._ws_client.stop)
+                logger.info("飞书 WebSocket 客户端已停止")
+            else:
+                logger.warning(
+                    "当前飞书 SDK 版本不支持主动停止 WebSocket，"
+                    "关闭时可能需要等待连接超时或进程退出"
+                )
+        except Exception as exc:
+            logger.warning("停止飞书 WebSocket 客户端失败：{}", exc)

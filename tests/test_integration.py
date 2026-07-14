@@ -25,7 +25,8 @@ async def test_integration_smoke(mocker):
     cfg.behavior.max_output_length = 1000
 
     mocker.patch("src.main.load_config", return_value=cfg)
-    mocker.patch("src.main.FeishuAdapter")
+    mocker.patch("src.main.setup_logging")
+    mocker.patch("src.main.pre_flight_check", return_value=None)
     mocker.patch("src.main.KimiCodeAdapter")
     mocker.patch("src.main.AgentOrchestrator")
 
@@ -33,6 +34,7 @@ async def test_integration_smoke(mocker):
     mock_adapter_cls = mocker.patch("src.main.FeishuAdapter")
     mock_adapter = MagicMock()
     mock_adapter.start = AsyncMock()
+    mock_adapter.stop = AsyncMock()
     mock_adapter_cls.return_value = mock_adapter
 
     await main()

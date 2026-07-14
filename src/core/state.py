@@ -37,11 +37,15 @@ class KimiSession:
     started_at: float = field(default_factory=time)
     # 当前使用的 Kimi session ID（用于 -r 参数恢复）
     session_id: str | None = None
-    # 模式开关（由用户在 Kimi 直连模式下通过「kimi指令」动态切换）
+    # 模式开关
+    # thinking_mode: 是否展示完整思考/工具过程
+    # plan_mode: 计划模式（只读探索 + 生成方案）
+    # auto_mode: 全自动模式（自动批准 + 自动忽略提问）
+    # yolo_mode: 自动批准普通工具调用
     thinking_mode: bool = False
     plan_mode: bool = False
     auto_mode: bool = False
-    yolo_mode: bool = True  # 默认始终开启，暂不提供关闭入口
+    yolo_mode: bool = False
 
 
 @dataclass

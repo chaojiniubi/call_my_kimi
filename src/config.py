@@ -78,6 +78,14 @@ class ContextConfig(BaseModel):
     kimi_repeat_check: int = 5
 
 
+class LoggingConfig(BaseModel):
+    """日志配置"""
+
+    level: str = "INFO"
+    rotation: str = "00:00"
+    retention: str = "7 days"
+
+
 class Settings(BaseModel):
     """全局配置模型"""
 
@@ -88,6 +96,7 @@ class Settings(BaseModel):
     behavior: BehaviorConfig = BehaviorConfig()
     agent: AgentConfig = AgentConfig()
     context: ContextConfig = ContextConfig()
+    logging: LoggingConfig = LoggingConfig()
 
 
 def load_config(path: Path) -> Settings:

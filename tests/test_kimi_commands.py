@@ -1,13 +1,13 @@
 """KimiCommandHandler 单元测试
 
-验证 Kimi 直连模式下的统一指令解析、模式切换与帮助文本。
+验证 Kimi 直连模式下的统一指令解析、思考模式切换与帮助文本。
 """
 
 import pytest
 from unittest.mock import MagicMock
 
 from src.core.kimi_commands import KimiCommandAction, KimiCommandHandler
-from src.core.state import KimiSession, StateManager
+from src.core.state import StateManager
 
 
 @pytest.fixture
@@ -34,7 +34,6 @@ class TestHelpCommand:
         assert result.action == KimiCommandAction.HELP
         assert "新建会话" in result.message
         assert "思考模式" in result.message
-        assert "计划模式" in result.message
 
     def test_kimi_help_returns_help(self, handler):
         result = handler.handle("u1", "kimi help")
@@ -53,8 +52,8 @@ class TestSessionCommands:
         assert result.action == KimiCommandAction.SWITCH_SESSION
 
 
-class TestModeToggles:
-    """模式开关指令"""
+class TestThinkingMode:
+    """思考模式开关"""
 
     def test_thinking_on(self, handler, session):
         result = handler.handle("u1", "开启思考模式")
@@ -68,36 +67,12 @@ class TestModeToggles:
         assert "思考模式：关闭" in result.message
         assert session.thinking_mode is False
 
-    def test_plan_on(self, handler, session):
-        result = handler.handle("u1", "开启计划模式")
-        assert "计划模式：开启" in result.message
-        assert session.plan_mode is True
-
-    def test_plan_off(self, handler, session):
-        session.plan_mode = True
-        result = handler.handle("u1", "关闭计划模式")
-        assert "计划模式：关闭" in result.message
-        assert session.plan_mode is False
-
-    def test_auto_on(self, handler, session):
-        result = handler.handle("u1", "开启自动模式")
-        assert "自动模式：开启" in result.message
-        assert session.auto_mode is True
-
-    def test_auto_off(self, handler, session):
-        session.auto_mode = True
-        result = handler.handle("u1", "关闭自动模式")
-        assert "自动模式：关闭" in result.message
-        assert session.auto_mode is False
-
-    def test_toggle_status_shows_modes(self, handler, session):
-        result = handler.handle("u1", "开启计划模式")
-        assert "思考：关" in result.message
-        assert "计划：开" in result.message
-        assert "自动：关" in result.message
+    def test_toggle_status_shows_thinking(self, handler, session):
+        result = handler.handle("u1", "开启思考模式")
+        assert "思考：开" in result.message
 
     def test_toggle_without_session_returns_message(self, handler):
-        result = handler.handle("u1", "开启计划模式")
+        result = handler.handle("u1", "开启思考模式")
         assert result.action == KimiCommandAction.NONE
         assert "不在 Kimi 直连模式中" in result.message
 
@@ -125,6 +100,53 @@ class TestExitCommands:
         result = handler.handle("u1", "随便说点", pending_exit=True)
         assert result.action == KimiCommandAction.NONE
         assert "请回复「确认」退出" in result.message
+
+
+class TestPlanMode:
+    """计划模式开关"""
+
+    def test_plan_on(self, handler, session):
+        result = handler.handle("u1", "开启计划模式")
+        assert "计划模式：开启" in result.message
+        assert session.plan_mode is True
+
+    def test_plan_off(self, handler, session):
+        session.plan_mode = True
+        result = handler.handle("u1", "关闭计划模式")
+        assert "计划模式：关闭" in result.message
+        assert session.plan_mode is False
+
+
+class TestYoloMode:
+    """YOLO 模式开关"""
+
+    def test_yolo_on(self, handler, session):
+        result = handler.handle("u1", "开启yolo")
+        assert "YOLO 模式：开启" in result.message
+        assert session.yolo_mode is True
+        assert session.auto_mode is False
+
+    def test_yolo_off(self, handler, session):
+        session.yolo_mode = True
+        result = handler.handle("u1", "关闭yolo")
+        assert "YOLO 模式：关闭" in result.message
+        assert session.yolo_mode is False
+
+
+class TestAutoMode:
+    """Auto 模式开关"""
+
+    def test_auto_on(self, handler, session):
+        result = handler.handle("u1", "开启auto")
+        assert "Auto 模式：开启" in result.message
+        assert session.auto_mode is True
+        assert session.yolo_mode is False
+
+    def test_auto_off(self, handler, session):
+        session.auto_mode = True
+        result = handler.handle("u1", "关闭auto")
+        assert "Auto 模式：关闭" in result.message
+        assert session.auto_mode is False
 
 
 class TestUnknownCommand:

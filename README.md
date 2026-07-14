@@ -14,9 +14,11 @@
 ### 🚀 Kimi 直连模式
 
 - 用户说「我要直接跟 kimi 说」即可进入
-- 飞书消息直接转发给 Kimi Code CLI
+- 飞书消息通过本地 **Kimi Code Server REST API** 转发给 Kimi
 - 支持图片/视频作为 prompt 附件
 - **会话管理**：新建会话、切换历史会话、继续上一个会话
+- **模式开关**：思考模式、计划模式、YOLO/Auto 权限模式可在对话中随时切换
+- 进入模式时默认开启 YOLO（自动批准普通工具调用）
 
 ### 💬 上下文管理
 
@@ -170,7 +172,7 @@ pytest
 pytest -k "not trio"
 ```
 
-当前测试覆盖：83 passed。
+当前测试覆盖：128 passed。
 
 ### 主要文档
 
@@ -181,14 +183,16 @@ pytest -k "not trio"
 | `docs/design/kimi-session-management.md` | Kimi 会话管理设计 |
 | `docs/design/context-management.md` | 上下文监控与管理 |
 | `docs/development/feishu-sdk-notes.md` | 飞书 SDK 踩坑记录 |
+| `docs/development/kimi-server-notes.md` | Kimi Code Server 接入踩坑记录 |
 
 ---
 
 ## 注意事项
 
 1. **Kimi Code CLI 需要先登录并配置默认模型**：在运行本服务的终端执行 `kimi`，使用 `/login` 登录或配置 `default_model`。
-2. **workspace 路径**：服务只能访问 `config.yaml` 中 `security.workspace` 指定的目录及其子目录。
-3. **服务重启后飞书连接会重建**：历史会话已持久化到 `~/.call_my_kimi/kimi_history.json`，不会丢失。
+2. **Kimi server 自动管理**：服务启动时会检测并拉起 `kimi server run --keep-alive --dangerous-bypass-auth`，退出时自动停止；默认只监听 `127.0.0.1:58627`。
+3. **workspace 路径**：服务只能访问 `config.yaml` 中 `security.workspace` 指定的目录及其子目录。
+4. **服务重启后飞书连接会重建**：历史会话已持久化到 `~/.call_my_kimi/kimi_history.json`，不会丢失。
 
 ---
 

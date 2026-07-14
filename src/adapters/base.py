@@ -40,6 +40,13 @@ class PlatformAdapter(ABC):
         """
         ...
 
+    async def stop(self) -> None:
+        """停止适配器（可选实现）
+
+        子类可重写此方法以执行优雅关闭。默认空实现保证向后兼容。
+        """
+        ...
+
 
 class CodeAssistantAdapter(ABC):
     """代码助手适配器抽象基类

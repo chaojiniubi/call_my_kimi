@@ -3,7 +3,7 @@
 负责集中管理 Kimi 直连模式下的所有特殊指令：
 - 帮助（kimi指令）
 - 会话管理（新建、切换）
-- 模式切换（思考、计划、自动、YOLO）
+- 模式开关（思考、计划、YOLO、Auto）
 - 退出
 
 所有匹配均通过关键词完成，不调用 LLM。
@@ -26,6 +26,7 @@ class KimiCommandAction(Enum):
     SWITCH_SESSION = auto()
     TOGGLE_THINKING = auto()
     TOGGLE_PLAN = auto()
+    TOGGLE_YOLO = auto()
     TOGGLE_AUTO = auto()
     FORCE_EXIT = auto()  # 强制退出（如「退出kimi code」），立即执行
     EXIT = auto()  # 模糊退出（如「退出」），需要用户确认
@@ -45,8 +46,6 @@ class KimiCommandHandler:
     """Kimi 模式指令处理器
 
     集中维护 Kimi 直连模式下的用户指令解析、模式状态切换与帮助文本。
-    后续对接其他 coder CLI 时，可继承/替换为对应的 CoderCommandHandler，
-    但保持与 Orchestrator 的 action/message 接口契约不变。
     """
 
     # 帮助指令
@@ -74,30 +73,16 @@ class KimiCommandHandler:
     THINKING_OFF_PATTERNS = {"关闭思考模式", "思考模式 off", "思考模式 关"}
 
     # 计划模式
-    PLAN_ON_PATTERNS = {
-        "开启计划模式",
-        "打开计划模式",
-        "计划模式 on",
-        "计划模式 开",
-    }
+    PLAN_ON_PATTERNS = {"开启计划模式", "打开计划模式", "计划模式 on", "计划模式 开"}
     PLAN_OFF_PATTERNS = {"关闭计划模式", "计划模式 off", "计划模式 关"}
 
-    # 自动模式（完全自动）
-    AUTO_ON_PATTERNS = {
-        "开启自动模式",
-        "打开自动模式",
-        "自动模式 on",
-        "自动模式 开",
-        "完全自动模式 on",
-        "auto on",
-    }
-    AUTO_OFF_PATTERNS = {
-        "关闭自动模式",
-        "自动模式 off",
-        "自动模式 关",
-        "完全自动模式 off",
-        "auto off",
-    }
+    # YOLO 模式
+    YOLO_ON_PATTERNS = {"开启yolo", "打开yolo", "yolo on", "yolo 开", "开启yolo模式"}
+    YOLO_OFF_PATTERNS = {"关闭yolo", "yolo off", "yolo 关", "关闭yolo模式"}
+
+    # Auto 模式
+    AUTO_ON_PATTERNS = {"开启auto", "打开auto", "auto on", "auto 开", "开启自动模式", "打开自动模式"}
+    AUTO_OFF_PATTERNS = {"关闭auto", "auto off", "auto 关", "关闭自动模式"}
 
     # 强制退出（明确包含 kimi 的短语），立即执行不确认
     FORCE_EXIT_PATTERNS = {
@@ -123,16 +108,7 @@ class KimiCommandHandler:
         text: str,
         pending_exit: bool = False,
     ) -> KimiCommandResult:
-        """解析并处理 Kimi 模式下的用户指令
-
-        Args:
-            user_id: 用户标识
-            text: 用户输入文本
-            pending_exit: 是否正在等待退出确认
-
-        Returns:
-            KimiCommandResult: 指令动作和回复文本
-        """
+        """解析并处理 Kimi 模式下的用户指令"""
         normalized = text.strip().lower().replace(" ", "").replace("，", ",")
 
         # 优先处理待确认的退出
@@ -163,21 +139,27 @@ class KimiCommandHandler:
 
         # 思考模式
         if normalized in self._normalize(self.THINKING_ON_PATTERNS):
-            return self._toggle_mode(user_id, thinking_mode=True)
+            return self._toggle_thinking(user_id, True)
         if normalized in self._normalize(self.THINKING_OFF_PATTERNS):
-            return self._toggle_mode(user_id, thinking_mode=False)
+            return self._toggle_thinking(user_id, False)
 
         # 计划模式
         if normalized in self._normalize(self.PLAN_ON_PATTERNS):
-            return self._toggle_mode(user_id, plan_mode=True)
+            return self._toggle_plan(user_id, True)
         if normalized in self._normalize(self.PLAN_OFF_PATTERNS):
-            return self._toggle_mode(user_id, plan_mode=False)
+            return self._toggle_plan(user_id, False)
 
-        # 自动模式
+        # YOLO 模式
+        if normalized in self._normalize(self.YOLO_ON_PATTERNS):
+            return self._toggle_yolo(user_id, True)
+        if normalized in self._normalize(self.YOLO_OFF_PATTERNS):
+            return self._toggle_yolo(user_id, False)
+
+        # Auto 模式
         if normalized in self._normalize(self.AUTO_ON_PATTERNS):
-            return self._toggle_mode(user_id, auto_mode=True)
+            return self._toggle_auto(user_id, True)
         if normalized in self._normalize(self.AUTO_OFF_PATTERNS):
-            return self._toggle_mode(user_id, auto_mode=False)
+            return self._toggle_auto(user_id, False)
 
         # 强制退出（明确提到 kimi）
         if normalized in self._normalize(self.FORCE_EXIT_PATTERNS):
@@ -196,56 +178,83 @@ class KimiCommandHandler:
             "会话管理：\n"
             "  新建会话 — 开启一个全新的 Kimi 会话\n"
             "  切换会话 — 查看并切换到历史会话\n\n"
-            "模式开关：\n"
+            "模式开关（当前会话生效）：\n"
             "  开启思考模式 / 关闭思考模式\n"
             "  开启计划模式 / 关闭计划模式\n"
-            "  开启自动模式 / 关闭自动模式\n\n"
+            "  开启YOLO / 关闭YOLO（自动批准普通工具调用）\n"
+            "  开启Auto / 关闭Auto（完全自动，忽略提问）\n\n"
             "其他：\n"
             "  退出kimi code — 退出直连模式\n\n"
             "当前模式可在对话中随时切换。"
         )
 
-    def _toggle_mode(
-        self,
-        user_id: str,
-        thinking_mode: bool | None = None,
-        plan_mode: bool | None = None,
-        auto_mode: bool | None = None,
-    ) -> KimiCommandResult:
-        """切换用户当前会话的模式标志"""
+    def _require_session(self, user_id: str) -> "KimiSession | None":
         session = self.state.get_kimi_session(user_id)
         if session is None:
-            return KimiCommandResult(
-                KimiCommandAction.NONE,
-                message="当前不在 Kimi 直连模式中。",
-            )
+            return None
+        return session
 
-        parts = []
-        if thinking_mode is not None:
-            session.thinking_mode = thinking_mode
-            parts.append(f"思考模式：{'开启' if thinking_mode else '关闭'}")
-        if plan_mode is not None:
-            session.plan_mode = plan_mode
-            parts.append(f"计划模式：{'开启' if plan_mode else '关闭'}")
-        if auto_mode is not None:
-            session.auto_mode = auto_mode
-            parts.append(f"自动模式：{'开启' if auto_mode else '关闭'}")
+    def _toggle_thinking(self, user_id: str, thinking_mode: bool) -> KimiCommandResult:
+        session = self._require_session(user_id)
+        if session is None:
+            return self._not_in_kimi_mode()
+        session.thinking_mode = thinking_mode
+        return self._status_result(session, "思考模式", thinking_mode)
 
-        status = self._build_status_line(session)
+    def _toggle_plan(self, user_id: str, plan_mode: bool) -> KimiCommandResult:
+        session = self._require_session(user_id)
+        if session is None:
+            return self._not_in_kimi_mode()
+        session.plan_mode = plan_mode
+        return self._status_result(session, "计划模式", plan_mode)
+
+    def _toggle_yolo(self, user_id: str, yolo_mode: bool) -> KimiCommandResult:
+        session = self._require_session(user_id)
+        if session is None:
+            return self._not_in_kimi_mode()
+        session.yolo_mode = yolo_mode
+        if yolo_mode:
+            session.auto_mode = False
+        return self._status_result(session, "YOLO 模式", yolo_mode)
+
+    def _toggle_auto(self, user_id: str, auto_mode: bool) -> KimiCommandResult:
+        session = self._require_session(user_id)
+        if session is None:
+            return self._not_in_kimi_mode()
+        session.auto_mode = auto_mode
+        if auto_mode:
+            session.yolo_mode = False
+        return self._status_result(session, "Auto 模式", auto_mode)
+
+    @staticmethod
+    def _status_result(session: "KimiSession", name: str, value: bool) -> KimiCommandResult:
+        status = KimiCommandHandler._build_status_line(session)
         return KimiCommandResult(
             KimiCommandAction.NONE,
-            message=f"已切换：{', '.join(parts)}\n当前状态：{status}",
+            message=f"已切换：{name}：{'开启' if value else '关闭'}\n当前状态：{status}",
+        )
+
+    @staticmethod
+    def _not_in_kimi_mode() -> KimiCommandResult:
+        return KimiCommandResult(
+            KimiCommandAction.NONE,
+            message="当前不在 Kimi 直连模式中。",
         )
 
     @staticmethod
     def _build_status_line(session: "KimiSession") -> str:
         """构建当前模式状态行"""
-        flags = [
-            f"思考：{'开' if session.thinking_mode else '关'}",
-            f"计划：{'开' if session.plan_mode else '关'}",
-            f"自动：{'开' if session.auto_mode else '关'}",
-        ]
-        return " | ".join(flags)
+        modes = []
+        modes.append("思考：开" if session.thinking_mode else "思考：关")
+        if session.plan_mode:
+            modes.append("计划：开")
+        if session.auto_mode:
+            modes.append("Auto：开")
+        elif session.yolo_mode:
+            modes.append("YOLO：开")
+        else:
+            modes.append("权限：手动")
+        return "、".join(modes)
 
     @staticmethod
     def _normalize(patterns: set[str]) -> set[str]:

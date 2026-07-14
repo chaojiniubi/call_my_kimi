@@ -221,27 +221,25 @@ async def test_kimi_mode_help_command(orch):
     assert "kimi指令" in out.text
     assert "新建会话" in out.text
     assert "思考模式" in out.text
-    assert "计划模式" in out.text
 
 
 @pytest.mark.anyio
-async def test_kimi_mode_plan_toggle(orch):
-    """动态切换计划模式后会话标志生效"""
+async def test_kimi_mode_thinking_toggle(orch):
+    """动态切换思考模式后会话标志生效"""
     orch._enter_kimi_mode("u1", "proj")
-    out = await orch.handle(IncomingMessage(user_id="u1", text="开启计划模式"))
-    assert "计划模式：开启" in out.text
+    out = await orch.handle(IncomingMessage(user_id="u1", text="开启思考模式"))
+    assert "思考模式：开启" in out.text
 
     session = orch.state.get_kimi_session("u1")
-    assert session.plan_mode is True
+    assert session.thinking_mode is True
 
 
 @pytest.mark.anyio
-async def test_kimi_mode_forward_uses_mode_flags(orch):
-    """转发普通消息时使用当前会话的模式标志"""
+async def test_kimi_mode_forward_uses_thinking_mode(orch):
+    """转发普通消息时使用当前会话的思考模式标志"""
     orch._enter_kimi_mode("u1", "proj")
     session = orch.state.get_kimi_session("u1")
-    session.plan_mode = True
-    session.auto_mode = True
+    session.thinking_mode = True
 
     orch._execute_kimi_prompt = AsyncMock(
         return_value=MagicMock(stdout="ok", stderr="", exit_code=0, session_id=None)
@@ -251,5 +249,4 @@ async def test_kimi_mode_forward_uses_mode_flags(orch):
 
     call_kwargs = orch._execute_kimi_prompt.call_args.kwargs
     assert call_kwargs["session"] is session
-    assert call_kwargs["session"].plan_mode is True
-    assert call_kwargs["session"].auto_mode is True
+    assert call_kwargs["session"].thinking_mode is True

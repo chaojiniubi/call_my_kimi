@@ -52,3 +52,9 @@ context:
   warning_threshold: 0.8      # 预警阈值（0.0-1.0）
   kimi_first_check: 10       # Kimi 模式首次检查交互数
   kimi_repeat_check: 5        # Kimi 模式后续检查间隔
+
+# 日志配置
+logging:
+  level: "INFO"             # 日志级别：DEBUG / INFO / WARNING / ERROR
+  rotation: "00:00"         # 每天零点轮转日志文件
+  retention: "7 days"       # 保留最近 7 天日志
