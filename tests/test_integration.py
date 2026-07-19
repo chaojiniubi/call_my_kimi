@@ -14,10 +14,14 @@ from src.main import main
 async def test_integration_smoke(mocker):
     """main() 能正常初始化所有组件并启动适配器监听"""
     cfg = mocker.MagicMock()
-    cfg.platform.app_id = "cli_test"
-    cfg.platform.app_secret = "secret"
-    cfg.security.whitelist = ["ou_1"]
+    cfg.platform.active = "feishu"
+    cfg.platform.feishu.app_id = "cli_test"
+    cfg.platform.feishu.app_secret = "secret"
+    cfg.platform.feishu.encrypt_key = "ef_key"
+    cfg.platform.qq.app_id = ""
     cfg.security.workspace = "/tmp/ws"
+    cfg.security.whitelist = ["global_1"]
+    cfg.security.feishu.whitelist = ["ou_1"]
     cfg.llm.provider = "openai"
     cfg.llm.model = "gpt-4o-mini"
     cfg.llm.api_key = "key"
@@ -39,9 +43,9 @@ async def test_integration_smoke(mocker):
 
     await main()
 
-    # 断言各组件被正确初始化
+    # 断言各组件被正确初始化（使用平台独立白名单）
     mock_adapter_cls.assert_called_once_with(
-        "cli_test", "secret", ["ou_1"], "/tmp/ws", cfg.platform.encrypt_key
+        "cli_test", "secret", ["ou_1"], "/tmp/ws", "ef_key"
     )
     mock_adapter.start.assert_awaited_once()
     # 验证 start 被传入一个 callable

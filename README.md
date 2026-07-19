@@ -2,13 +2,13 @@
 
 [English README](README.en.md)
 
-基于 Python 3.12+ 的本地 Agent 服务，集成 Lark（飞书）机器人与 Kimi Code CLI，让你在飞书私聊中直接指挥 Kimi 修改本地项目代码。
+基于 Python 3.12+ 的本地 Agent 服务，集成 Lark（飞书）/ QQ 机器人与 Kimi Code CLI，让你在飞书私聊或 QQ 消息中直接指挥 Kimi 修改本地项目代码。
 
 ## 功能特性
 
 ### 🤖 主 Agent 模式
 
-- 接收飞书私聊自然语言指令
+- 接收飞书私聊或 QQ 消息的自然语言指令
 - 自动判断意图，调用工具完成文件读写、命令执行、Git 操作等
 - 支持复杂任务规划与危险操作确认
 - 上下文管理与预警
@@ -30,14 +30,12 @@
 | `压缩上下文` / `compact` | 使用 LLM 将历史对话压缩为摘要 |
 | `清空记忆` / `clear` | 重置对话历史，保留 system prompt |
 
-### 📎 飞书消息支持
+### 📎 消息平台支持
 
-| 消息类型 | 说明 |
+| 平台 | 说明 |
 |---|---|
-| 文字 | 纯文本消息 |
-| post（富文本） | 文字+图片混合消息 |
-| 图片 | 下载后拼入 `@path` |
-| 视频/文件 | 下载后作为媒体引用 |
+| 飞书私聊 | 文字、post（富文本）、图片、视频/文件 |
+| QQ | C2C 私聊、群 @ 消息；私有化个人使用，不限制白名单 |
 
 ---
 
@@ -63,10 +61,16 @@ cp config.yaml.example config.yaml
 关键配置项：
 
 ```yaml
-# 飞书应用配置
+# 平台配置：active 选择 feishu 或 qq
 platform:
-  app_id: "cli_xxx"
-  app_secret: "xxx"
+  active: "feishu"
+  feishu:
+    app_id: "cli_xxx"
+    app_secret: "xxx"
+  qq:
+    app_id: "你的AppID"
+    app_secret: "你的AppSecret"
+    is_sandbox: true
 
 # LLM 配置
 llm:
@@ -79,7 +83,7 @@ llm:
 security:
   workspace: "E:\\work\\py-workspace"
   whitelist:
-    - "ou_xxx"  # 你的飞书 open_id
+    - "ou_xxx"  # 飞书用户需要填 open_id；QQ 为私有化个人使用，不限制白名单
 
 # 界面与提示词语言：zh / en
 language: "zh"
@@ -91,7 +95,7 @@ language: "zh"
 python -m src.main
 ```
 
-服务启动后会通过 WebSocket 连接飞书，接收私聊消息。
+服务启动后会通过 WebSocket 连接飞书或 QQ，接收私聊消息。
 
 ---
 
@@ -198,7 +202,8 @@ pytest -k "not trio"
 1. **Kimi Code CLI 需要先登录并配置默认模型**：在运行本服务的终端执行 `kimi`，使用 `/login` 登录或配置 `default_model`。
 2. **Kimi server 自动管理**：服务启动时会检测并拉起 `kimi server run --keep-alive --dangerous-bypass-auth`，退出时自动停止；默认只监听 `127.0.0.1:58627`。
 3. **workspace 路径**：服务只能访问 `config.yaml` 中 `security.workspace` 指定的目录及其子目录。
-4. **服务重启后飞书连接会重建**：历史会话优先从 Kimi server 查询，本地 JSON（`~/.call_my_kimi/kimi_history.json`）作为持久化备份，不会丢失。
+4. **服务重启后平台连接会重建**：历史会话优先从 Kimi server 查询，本地 JSON（`~/.call_my_kimi/kimi_history.json`）作为持久化备份，不会丢失。
+5. **QQ 为私有化个人使用**：不限制白名单，请确保机器人仅由你本人添加/访问。
 
 ---
 

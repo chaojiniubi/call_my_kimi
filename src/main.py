@@ -19,8 +19,10 @@ from pathlib import Path
 
 from loguru import logger
 
+from src.adapters.base import PlatformAdapter
 from src.adapters.feishu import FeishuAdapter
 from src.adapters.kimi_code import KimiCodeAdapter
+from src.adapters.qq import QQAdapter
 from src.config import Settings, load_config
 from src.core.orchestrator import AgentOrchestrator
 from src.models.message import IncomingMessage, OutgoingMessage
@@ -99,6 +101,47 @@ async def pre_flight_check(cfg: Settings, ai: KimiCodeAdapter) -> None:
     logger.info("Kimi Code CLI 版本检查通过：{}", result.stdout.strip())
 
 
+def _get_platform_whitelist(cfg: Settings, platform_type: str) -> list[str]:
+    """获取指定平台的白名单
+
+    优先使用平台独立白名单；若为空，则回退到全局白名单。
+    """
+    platform_security = getattr(cfg.security, platform_type, None)
+    if platform_security and platform_security.whitelist:
+        return platform_security.whitelist
+    return cfg.security.whitelist
+
+
+def _build_platform_adapter(cfg: Settings) -> PlatformAdapter:
+    """根据配置构建当前激活的平台适配器"""
+    platform_type = cfg.platform.active.lower()
+    platform_cfg = getattr(cfg.platform, platform_type, None)
+    if platform_cfg is None:
+        raise ValueError(f"不支持的平台类型：{cfg.platform.active}")
+
+    whitelist = _get_platform_whitelist(cfg, platform_type)
+    workspace = cfg.security.workspace
+
+    if platform_type == "feishu":
+        return FeishuAdapter(
+            platform_cfg.app_id,
+            platform_cfg.app_secret,
+            whitelist,
+            workspace,
+            platform_cfg.encrypt_key,
+        )
+    if platform_type == "qq":
+        return QQAdapter(
+            platform_cfg.app_id,
+            platform_cfg.app_secret,
+            workspace,
+            platform_cfg.is_sandbox,
+            platform_cfg.intents,
+        )
+
+    raise ValueError(f"不支持的平台类型：{cfg.platform.active}")
+
+
 async def main(config_path: Path | None = None) -> None:
     """主协程：初始化服务并启动飞书消息监听
 
@@ -121,13 +164,8 @@ async def main(config_path: Path | None = None) -> None:
     logger.info("配置文件：{}", config_path.resolve())
     logger.info("workspace：{}", cfg.security.workspace)
 
-    adapter = FeishuAdapter(
-        cfg.platform.app_id,
-        cfg.platform.app_secret,
-        cfg.security.whitelist,
-        cfg.security.workspace,
-        cfg.platform.encrypt_key,
-    )
+    adapter = _build_platform_adapter(cfg)
+
     ai = KimiCodeAdapter(cfg.tools["kimi_code"].command)
 
     try:
@@ -156,6 +194,9 @@ async def main(config_path: Path | None = None) -> None:
         """处理用户消息"""
         try:
             out = await orchestrator.handle(msg)
+            # 透传聊天上下文，供多平台适配器路由回复
+            out.chat_type = msg.chat_type
+            out.chat_id = msg.chat_id
             await adapter.send(out)
         except Exception as exc:
             logger.exception("消息处理异常：{}", exc)
@@ -193,7 +234,7 @@ async def main(config_path: Path | None = None) -> None:
         try:
             await adapter.stop()
         except Exception as exc:
-            logger.warning("停止飞书适配器时出错：{}", exc)
+            logger.warning("停止平台适配器时出错：{}", exc)
         try:
             await ai._server_manager.stop()
         except Exception as exc:

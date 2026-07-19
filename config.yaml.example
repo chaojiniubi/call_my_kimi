@@ -2,17 +2,32 @@
 language: "zh"
 
 # 平台配置
+# 支持同时配置多个平台，通过 active 选择当前激活的平台
 platform:
-  type: "feishu"
-  app_id: "cli_xxxxxxxxxxxxxxxx"
-  app_secret: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-  encrypt_key: ""
+  active: "feishu"   # 可选：feishu / qq
+
+  feishu:
+    app_id: "cli_xxxxxxxxxxxxxxxx"
+    app_secret: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    encrypt_key: ""
+
+  qq:
+    app_id: "1234567890"
+    app_secret: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    is_sandbox: true          # 建议开发阶段开启沙盒
+    # intents 仅对 qq 生效，留空时使用默认值 {"public_messages": true}
+    # intents:
+    #   public_messages: true
+    #   direct_message: false
 
 # 安全配置
+# workspace 全局共享；飞书支持白名单，QQ 为私有化个人使用不限制白名单
 security:
-  whitelist:
-    - "ou_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
   workspace: "/path/to/workspace"
+  whitelist: []               # 全局兜底白名单
+  feishu:
+    whitelist:
+      - "ou_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
 
 # LLM 配置
 llm:

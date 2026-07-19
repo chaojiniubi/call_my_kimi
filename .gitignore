@@ -4,3 +4,5 @@ config.yaml
 .env
 logs/
 /.worktrees/
+# qq-botpy runtime logs
+botpy.log*

@@ -17,6 +17,8 @@ class IncomingMessage(BaseModel):
     message_id: str = ""
     image_paths: list[str] = []
     video_paths: list[str] = []
+    chat_type: str = "c2c"      # 聊天类型：c2c / group / p2p 等，供适配器 send 时路由
+    chat_id: str = ""           # 群聊/频道等场景下的会话 ID
 
 
 class Command(BaseModel):
@@ -49,3 +51,5 @@ class OutgoingMessage(BaseModel):
     """发送给用户的回复消息"""
     user_id: str
     text: str
+    chat_type: str = "c2c"      # 聊天类型，由适配器接收消息时填充并透传
+    chat_id: str = ""           # 群聊/频道等场景下的会话 ID

@@ -22,6 +22,7 @@
 | 组件 | 职责 |
 |---|---|
 | `FeishuAdapter` | 飞书 WebSocket 接收/发送消息，白名单校验，媒体下载 |
+| `QQAdapter` | QQ Bot WebSocket 接收/发送消息，媒体下载；私有化个人使用，不限制白名单 |
 | `KimiCodeAdapter` | 通过 Kimi Code Server REST API 执行代码任务 |
 | `KimiServerClient` | Kimi Code Server REST API 客户端 |
 | `KimiServerManager` | 启动/停止本地 Kimi Code Server 进程 |
@@ -87,14 +88,14 @@
 
 | 目标 | 位置 |
 |---|---|
-| 启动服务 | `E:\\conda-namespace\\envs\\langGraph\\python.exe -m src.main` |
+| 启动服务 | `E:\\conda-namespace\\envs\\langGraph\\python.exe -m src.main`（通过 `platform.active` 选择 feishu/qq） |
 | 运行测试 | `E:\\conda-namespace\\envs\\langGraph\\python.exe -m pytest` |
 | 安装依赖 | `E:\\conda-namespace\\envs\\langGraph\\python.exe -m pip install -r requirements.txt` |
 | 需求来源 | [需求.md](需求.md) |
 
 ## 维护指南
 
-1. 新增平台：实现 [`PlatformAdapter`](src/adapters/base.py) 接口
+1. 新增平台：实现 [`PlatformAdapter`](src/adapters/base.py) 接口，在 `src/config.py` 的 `PlatformConfig` 与 `SecurityConfig` 中增加对应子模型，并在 `src/main.py` 的工厂分支中按 `cfg.platform.active` 注册
 2. 新增 AI 工具：实现 [`CodeAssistantAdapter`](src/adapters/base.py) 接口
 3. 调用 Kimi Code CLI 前，按需读取 [kimi-code skill](skills/kimi-code.md)
 4. 调用 OS 级工具前，按需读取 [os-commands skill](skills/os-commands.md)

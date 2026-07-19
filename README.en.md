@@ -1,12 +1,12 @@
 # Call My Kimi
 
-A local agent service based on Python 3.12+, integrating Lark (Feishu) bot and Kimi Code CLI, allowing you to command Kimi to modify local project code directly via Feishu private messages.
+A local agent service based on Python 3.12+, integrating Lark (Feishu) / QQ bot and Kimi Code CLI, allowing you to command Kimi to modify local project code directly via Feishu private messages or QQ messages.
 
 ## Features
 
 ### 🤖 Main Agent Mode
 
-- Receive natural-language instructions via Feishu private messages
+- Receive natural-language instructions via Feishu private messages or QQ messages
 - Automatically judge intent and call tools to complete file read/write, command execution, Git operations, etc.
 - Support complex task planning and dangerous operation confirmation
 - Context management and warnings
@@ -28,14 +28,12 @@ A local agent service based on Python 3.12+, integrating Lark (Feishu) bot and K
 | `compact context` / `compact` | Use LLM to compress history into a summary |
 | `clear memory` / `clear` | Reset conversation history, keep system prompt |
 
-### 📎 Feishu Message Support
+### 📎 Messaging Platform Support
 
-| Message Type | Description |
+| Platform | Description |
 |---|---|
-| Text | Plain text message |
-| post (rich text) | Text + image mixed message |
-| Image | Downloaded and appended as `@path` |
-| Video/File | Downloaded and referenced as media |
+| Feishu private chat | Text, post (rich text), image, video/file |
+| QQ | C2C private chat, group @ messages; for private personal use without whitelist restriction |
 
 ---
 
@@ -61,10 +59,16 @@ cp config.yaml.example config.yaml
 Key configuration items:
 
 ```yaml
-# Feishu app configuration
+# Platform config: active selects feishu or qq
 platform:
-  app_id: "cli_xxx"
-  app_secret: "xxx"
+  active: "feishu"
+  feishu:
+    app_id: "cli_xxx"
+    app_secret: "xxx"
+  qq:
+    app_id: "your_app_id"
+    app_secret: "your_app_secret"
+    is_sandbox: true
 
 # LLM configuration
 llm:
@@ -77,7 +81,7 @@ llm:
 security:
   workspace: "E:\\work\\py-workspace"
   whitelist:
-    - "ou_xxx"  # Your Feishu open_id
+    - "ou_xxx"  # Required for Feishu open_id; QQ is for private personal use without whitelist
 
 # Interface and prompt language: zh / en
 language: "zh"
@@ -89,7 +93,7 @@ language: "zh"
 python -m src.main
 ```
 
-After startup, the service connects to Feishu via WebSocket and listens for private messages.
+After startup, the service connects to Feishu or QQ via WebSocket and listens for private messages.
 
 ---
 
@@ -198,7 +202,8 @@ Current test coverage: 141 passed.
 1. **Kimi Code CLI needs to be logged in and configured with a default model first**: run `kimi` in the terminal where this service runs, use `/login` to log in or configure `default_model`.
 2. **Kimi server auto-management**: The service detects and starts `kimi server run --keep-alive --dangerous-bypass-auth` on startup, and stops it on exit; by default it only listens on `127.0.0.1:58627`.
 3. **workspace path**: The service can only access the directory and subdirectories specified by `security.workspace` in `config.yaml`.
-4. **Service restart rebuilds Feishu connection**: Historical sessions are queried from the Kimi server first; the local JSON file (`~/.call_my_kimi/kimi_history.json`) serves as a persistent backup and will not be lost.
+4. **Service restart rebuilds platform connection**: Historical sessions are queried from the Kimi server first; the local JSON file (`~/.call_my_kimi/kimi_history.json`) serves as a persistent backup and will not be lost.
+5. **QQ is for private personal use**: No whitelist restriction; make sure the bot is only added/accessed by yourself.
 
 ---
 

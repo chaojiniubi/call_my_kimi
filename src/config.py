@@ -4,20 +4,51 @@ import yaml
 from pydantic import BaseModel
 
 
-class PlatformConfig(BaseModel):
-    """平台配置"""
+class FeishuPlatformConfig(BaseModel):
+    """飞书平台配置"""
 
-    type: str
-    app_id: str
-    app_secret: str
+    app_id: str = ""
+    app_secret: str = ""
     encrypt_key: str = ""
 
 
-class SecurityConfig(BaseModel):
-    """安全配置"""
+class QQPlatformConfig(BaseModel):
+    """QQ 平台配置"""
 
-    whitelist: list[str]
+    app_id: str = ""
+    app_secret: str = ""
+    is_sandbox: bool = False
+    intents: dict[str, bool] | None = None
+
+
+class PlatformConfig(BaseModel):
+    """平台配置
+
+    支持多平台同时配置，通过 active 字段选择当前激活的平台。
+    """
+
+    active: str = "feishu"
+    feishu: FeishuPlatformConfig = FeishuPlatformConfig()
+    qq: QQPlatformConfig = QQPlatformConfig()
+
+
+class FeishuSecurityConfig(BaseModel):
+    """飞书安全配置"""
+
+    whitelist: list[str] = []
+
+
+class SecurityConfig(BaseModel):
+    """安全配置
+
+    workspace 为全局共享；飞书支持独立白名单。
+    若飞书白名单为空，则回退到全局 whitelist。
+    QQ 为私有化个人使用场景，不限制白名单。
+    """
+
     workspace: str
+    whitelist: list[str] = []
+    feishu: FeishuSecurityConfig = FeishuSecurityConfig()
 
 
 class LLMConfig(BaseModel):
